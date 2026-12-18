@@ -16,6 +16,8 @@ Cada Glob necesita:
 
 Un Glob bien atendido estará más dispuesto a jugar y colaborar. Si necesita cuidados, puede mostrarse menos activo o responder peor a las indicaciones.
 
+También se puede interactuar directamente con su cara. Cada familia expresa la atención de una manera diferente: los verdes reaccionan con calma, los rojos se entusiasman, Ducky Glob responde de forma despreocupada y los negros pueden sorprender con cambios impredecibles.
+
 ## Amistad y experiencia
 
 La amistad representa la relación entre el jugador y su Glob. Crece al dedicarle atención, acariciarlo, cuidarlo y jugar juntos.
@@ -60,7 +62,7 @@ Están basados en productos de limpieza, como el jabón y el algodón. Son calma
 
 ### 🟡 Familia Amarilla — Los despreocupados
 
-Están relacionados con los patos y el dinero. Comparten la tranquilidad de los verdes, aunque conservan una identidad propia marcada por sus temas particulares.
+Ducky Glob pertenece a esta familia. Sus miembros están relacionados con los patos y el dinero. Comparten la tranquilidad de los verdes, aunque conservan una identidad propia marcada por sus temas particulares.
 
 ### ⚪ Familia Gris — Los serios
 
@@ -88,6 +90,37 @@ Los Globs podrán participar en distintas clases de actividades:
 - Una cuarta categoría todavía pendiente de definir.
 
 Todas las familias pueden participar en las mismas actividades. Su personalidad influye en la forma de afrontarlas, en cuánto disfrutan de ellas y en su disposición para colaborar.
+
+## Objetos de cuidado y entrenamiento
+
+El jugador puede elegir objetos distintos según las necesidades y preferencias de su Glob.
+
+### Comidas
+
+- Croquetas Glob.
+- Manzana cortada.
+- Guiso especial.
+
+### Bebidas
+
+- Agua fresca.
+- Agua con hielo.
+- Batido de frutas.
+
+### Limpieza
+
+- Champú de burbujas.
+- Esponja suave.
+- Cepillo de cuidado.
+
+### Juego y entrenamiento
+
+- Pelota verde.
+- Pelota estelar.
+- Frisbee celeste.
+- Cuerda de salto.
+
+Cada objeto tiene un precio, una utilidad y una reacción propia. Los juguetes también permiten adquirir experiencia y conseguir PyCoins mediante el juego.
 
 ## Concursos
 

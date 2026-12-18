@@ -127,7 +127,7 @@ h1, h2, h3, .brand strong { font-family: 'Fredoka', 'DM Sans', sans-serif; }
 .effect-layer { position: absolute; z-index: 12; inset: 0; pointer-events: none; }
 .effect-particle { position: absolute; bottom: 33%; left: var(--x); font-size: 1.4rem; animation: particle-rise 1.2s var(--delay) ease-out both; }
 .effect-bath { color: #67bbe4; font-size: 2rem; }
-.effect-pet { color: #ef668c; }
+.effect-pet { color: var(--pink); }
 .play-object { position: absolute; z-index: 9; left: 50%; bottom: 55px; width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 8px 6px rgba(31,33,40,.24)); pointer-events: none; transform: translateX(-50%); }
 .play-object--ball { transition: left 650ms cubic-bezier(.2,.8,.4,1), bottom 650ms cubic-bezier(.3,-.3,.7,1.4), transform 650ms; }
 .play-object--ball.is-thrown { left: var(--object-x); bottom: 48%; transform: translateX(-50%) rotate(420deg); }
@@ -160,7 +160,7 @@ h1, h2, h3, .brand strong { font-family: 'Fredoka', 'DM Sans', sans-serif; }
 .care-action strong, .care-action small { display: block; }
 .care-action strong { font-size: .78rem; }
 .care-action small { margin-top: 2px; color: var(--muted); font-size: .63rem; }
-.care-action--pet .action-icon { color: #ef668c; }
+.care-action--pet .action-icon { color: var(--pink); }
 .care-action--ball { color: #fff; background: var(--green); }
 .care-action--ball:hover { color: #fff; background: var(--green-dark); }
 .care-action--ball .action-icon { color: initial; }
@@ -220,7 +220,7 @@ h1, h2, h3, .brand strong { font-family: 'Fredoka', 'DM Sans', sans-serif; }
 .name-input-wrap { display: flex; gap: 10px; }
 input { width: 100%; min-height: 50px; padding: 0 16px; border: 1px solid #d9d4c8; border-radius: 15px; color: var(--ink); background: var(--paper); transition: 150ms; }
 input:focus { border-color: var(--green); outline: 3px solid rgba(43,140,104,.14); }
-input.has-error { border-color: #d94c54; animation: shake 300ms; }
+input.has-error { border-color: var(--pink); animation: shake 300ms; }
 .primary-button, .secondary-button, .danger-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 20px; border: 0; border-radius: 15px; font-weight: 800; font-size: .78rem; white-space: nowrap; cursor: pointer; transition: 180ms ease; }
 .primary-button { color: white; background: var(--green); box-shadow: 0 8px 17px rgba(43,140,104,.2); }
 .primary-button:hover { background: var(--green-dark); transform: translateY(-1px); }
@@ -228,7 +228,7 @@ input.has-error { border-color: #d94c54; animation: shake 300ms; }
 .primary-button.is-muted { color: #6f6a61; background: #e8e4dc; box-shadow: none; }
 .secondary-button { color: #4e4941; border: 1px solid var(--line); background: #f2efe7; }
 .secondary-button:disabled { cursor: default; opacity: .65; }
-.danger-button { color: white; background: #bd4550; }
+.danger-button { color: white; background: var(--black); }
 
 .page-stack { display: grid; gap: 18px; }
 .page-hero { min-height: 250px; padding: clamp(30px, 5vw, 65px); border-radius: 30px; }
@@ -295,7 +295,7 @@ input.has-error { border-color: #d94c54; animation: shake 300ms; }
 .wellbeing-ring span { position: relative; font-family: 'Fredoka'; font-size: 2rem; }
 .wellbeing-ring small { color: var(--muted); font-family: 'DM Sans'; font-size: .55rem; }
 .text-button { justify-self: center; border: 0; background: none; cursor: pointer; }
-.danger-link { color: #a65b5f; font-size: .66rem; text-decoration: underline; }
+.danger-link { color: var(--black); font-size: .66rem; text-decoration: underline; }
 
 .modal-backdrop { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(28,28,24,.5); backdrop-filter: blur(7px); animation: fade-in 180ms; }
 .modal-card { position: relative; width: min(440px, 100%); padding: 28px; border-radius: 27px; background: var(--paper); box-shadow: 0 30px 90px rgba(0,0,0,.26); animation: modal-in 220ms ease-out; }
