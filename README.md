@@ -98,6 +98,7 @@ El jugador puede elegir objetos distintos según las necesidades y preferencias 
 ### Comidas
 
 - Croquetas Glob.
+- Galletas Glob.
 - Manzana cortada.
 - Guiso especial.
 
@@ -132,7 +133,7 @@ La experiencia influye en lo bien que dominan cada habilidad. La amistad y los c
 
 Los Globs obtienen experiencia mientras aprenden y participan en actividades. Al cumplir los requisitos necesarios pueden desbloquear nuevas evoluciones.
 
-El jugador decide si quiere evolucionar a su Glob o conservar su forma actual. Una evolución desbloqueada también podrá adquirirse de manera individual.
+El jugador decide si quiere evolucionar a su Glob o conservar su forma actual. Alcanzar la experiencia necesaria solamente desbloquea la opción: la evolución nunca sucede automáticamente y la decisión puede aplazarse sin perderla. Una evolución desbloqueada también podrá adquirirse de manera individual.
 
 ## Monedas
 

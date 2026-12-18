@@ -15,8 +15,11 @@ import {
   applyTimeDecay,
   canPerform,
   changeNeeds,
+  deferEvolution,
+  evolveGlob,
   getActiveGlob,
   getCareAverage,
+  getEvolutionStatus,
   getMood,
   loadState,
   resetSave,
@@ -347,13 +350,14 @@ function renderProfile(glob) {
   const mood = getMood(glob);
   const care = rounded(getCareAverage(glob));
   const adoptedDate = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(glob.adoptedAt);
-  const nextEvolutionXp = 180;
-  const evolutionProgress = Math.min(100, (glob.xp.total / nextEvolutionXp) * 100);
+  const evolutionStatus = getEvolutionStatus(glob);
+  const currentFormArt = species.forms[evolutionStatus.currentIndex] ?? species.art;
+  const nextFormArt = evolutionStatus.hasNext ? species.forms[evolutionStatus.nextIndex] : null;
 
   return `
     <section class="page-stack profile-page">
       <div class="profile-hero" style="--species-color:${species.color}">
-        <div class="profile-art"><span class="profile-orbit"></span><img src="${species.art}" alt="${species.name}" style="filter:${species.artFilter || 'none'}" /></div>
+        <div class="profile-art"><span class="profile-orbit"></span><img src="${currentFormArt}" alt="${species.name}" style="filter:${species.artFilter || 'none'}" /></div>
         <div class="profile-intro">
           <span class="eyebrow">Ficha de compañero</span>
           <h1>${escapeHtml(glob.name)}</h1>
@@ -369,13 +373,39 @@ function renderProfile(glob) {
         <article class="card detail-card">
           <span class="eyebrow">Desarrollo</span><h2>Experiencia y aprendizaje</h2>
           <div class="big-stat"><strong>${glob.xp.total}</strong><span>XP total</span></div>
-          <div class="skill-row"><span>Pelota</span><strong>${glob.xp.ball} XP</strong></div>
-          <div class="skill-row is-locked"><span>Salto</span><strong>Próximamente</strong></div>
+          <div class="skill-row"><span>Pelota y frisbee</span><strong>${glob.xp.ball} XP</strong></div>
+          <div class="skill-row"><span>Salto</span><strong>${glob.xp.jump} XP</strong></div>
           <div class="skill-row is-locked"><span>Paseos</span><strong>Próximamente</strong></div>
         </article>
-        <article class="card detail-card evolution-card">
-          <span class="eyebrow">Evolución</span><h2>Tu decisión, a su tiempo</h2><p>Al desbloquear una evolución podrás elegir si ${escapeHtml(glob.name)} evoluciona o conserva su forma.</p>
-          <div class="evolution-progress"><div><span>Progreso de desbloqueo</span><strong>${Math.round(evolutionProgress)}%</strong></div><div><span style="width:${evolutionProgress}%"></span></div><small>${glob.xp.total} / ${nextEvolutionXp} XP · La amistad no determina la evolución</small></div>
+        <article class="card detail-card evolution-card ${evolutionStatus.unlocked ? 'is-ready' : ''}">
+          <span class="eyebrow">Evolución opcional</span>
+          <h2>${evolutionStatus.isMax ? 'Evolución completa' : 'Tu decisión, a su tiempo'}</h2>
+          <p>${evolutionStatus.isMax
+            ? `${escapeHtml(glob.name)} ha alcanzado su última forma disponible.`
+            : `La experiencia desbloquea la siguiente forma, pero tú decides si ${escapeHtml(glob.name)} evoluciona o se queda como está.`}</p>
+          <div class="form-counter">Forma ${evolutionStatus.currentIndex + 1} de ${species.forms.length}</div>
+          ${evolutionStatus.hasNext ? `
+            <div class="evolution-preview" aria-label="Comparación entre la forma actual y la siguiente">
+              <div><img src="${currentFormArt}" alt="Forma actual" /><small>Actual</small></div>
+              <span aria-hidden="true">→</span>
+              <div class="next-form ${evolutionStatus.unlocked ? '' : 'is-locked'}"><img src="${nextFormArt}" alt="Siguiente forma" /><small>${evolutionStatus.unlocked ? 'Desbloqueada' : 'Siguiente'}</small></div>
+            </div>
+            <div class="evolution-progress">
+              <div><span>Progreso de desbloqueo</span><strong>${Math.round(evolutionStatus.progress)}%</strong></div>
+              <div><span style="width:${evolutionStatus.progress}%"></span></div>
+              <small>${glob.xp.total} / ${evolutionStatus.requiredXp} XP · La amistad no determina la evolución</small>
+            </div>
+            ${evolutionStatus.unlocked ? `
+              <div class="evolution-ready">
+                <strong>La evolución está disponible</strong>
+                <p>${evolutionStatus.deferred ? 'Has decidido conservar esta forma por ahora. La opción seguirá disponible.' : 'Puedes evolucionar ahora o conservar la forma actual sin perder el desbloqueo.'}</p>
+                <div class="evolution-actions">
+                  <button class="primary-button" data-action="evolve-glob">Evolucionar</button>
+                  <button class="secondary-button" data-action="defer-evolution">${evolutionStatus.deferred ? 'Seguir así' : 'Conservar forma'}</button>
+                </div>
+              </div>
+            ` : ''}
+          ` : '<div class="evolution-complete"><span>★</span><strong>Última forma alcanzada</strong></div>'}
         </article>
         <article class="card detail-card stats-card">
           <span class="eyebrow">Bienestar</span><h2>${care}% de cuidados</h2><p>La experiencia indica lo que sabe hacer. Los cuidados y la amistad influyen en sus ganas de colaborar.</p>
@@ -649,7 +679,12 @@ function playWithItem(item) {
 
   setTimeout(() => {
     changeNeeds(glob, item.changes);
+    const evolutionBefore = getEvolutionStatus(glob);
     const learnedXp = addExperience(glob, item.activity, item.xp);
+    const evolutionAfter = getEvolutionStatus(glob);
+    const evolutionUnlockedNow = evolutionAfter.unlocked
+      && !evolutionBefore.unlocked
+      && evolutionAfter.nextIndex === evolutionBefore.nextIndex;
     state.currencies.pycoins += item.reward;
     if (item.activity === 'ball') state.stats.ballsFetched += 1;
     state.stats.totalCareActions += 1;
@@ -658,6 +693,9 @@ function playWithItem(item) {
     actionLocked = false;
     showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP · +${item.reward} PyCoins`, '★');
     render();
+    if (evolutionUnlockedNow) {
+      setTimeout(() => showBombot(`${glob.name} ha desbloqueado una evolución. Ve a su ficha para decidir si quieres aplicarla o conservar su forma actual.`), 350);
+    }
   }, 2600);
 }
 
@@ -771,6 +809,22 @@ app.addEventListener('click', (event) => {
   if (action === 'go-home') navigate('home');
   if (action === 'face-touch') reactToFace();
   if (action === 'pet-quick' && event.detail === 0) rewardPetting();
+  if (action === 'evolve-glob') {
+    const glob = getActiveGlob(state);
+    if (evolveGlob(glob)) {
+      saveState(state);
+      render();
+      showBombot(`${glob.name} ha evolucionado porque tú lo has decidido. Su forma anterior seguirá formando parte de su historia.`);
+    }
+  }
+  if (action === 'defer-evolution') {
+    const glob = getActiveGlob(state);
+    if (deferEvolution(glob)) {
+      saveState(state);
+      render();
+      showToast(`${glob.name} conservará su forma actual. Podrás evolucionarlo más adelante.`, '♡');
+    }
+  }
   if (action === 'confirm-reset') {
     modal = { type: 'reset' };
     render();

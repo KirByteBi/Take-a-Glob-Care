@@ -2,6 +2,7 @@ import { getSpecies } from './game-data.js';
 
 const SAVE_KEY = 'take-a-glob-care:save-v1';
 const MAX_OFFLINE_HOURS = 8;
+export const EVOLUTION_THRESHOLDS = [180, 420, 760];
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value));
 
@@ -22,6 +23,7 @@ export function createInitialState() {
       ballsFetched: 0,
       adoptions: 0,
     },
+    purchasableEvolutions: [],
     lastUpdatedAt: Date.now(),
   };
 }
@@ -35,6 +37,7 @@ function normalizeState(candidate) {
     ...candidate,
     currencies: { ...fallback.currencies, ...candidate.currencies },
     stats: { ...fallback.stats, ...candidate.stats },
+    purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
     globs: Array.isArray(candidate.globs) ? candidate.globs : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
   };
@@ -68,10 +71,11 @@ export function applyTimeDecay(state, now = Date.now()) {
   for (const glob of state.globs) {
     const species = getSpecies(glob.speciesId);
     const decay = species.behavior.needDecay;
-    glob.needs.food = clamp(glob.needs.food - 4.5 * decay.food * elapsedHours);
-    glob.needs.water = clamp(glob.needs.water - 5.5 * decay.water * elapsedHours);
-    glob.needs.clean = clamp(glob.needs.clean - 2.6 * decay.clean * elapsedHours);
-    glob.needs.fun = clamp(glob.needs.fun - 3.8 * decay.fun * elapsedHours);
+    const evolutionEfficiency = Math.max(0.72, 1 - (glob.evolution ?? 0) * (species.evolutionGrowth?.efficiency ?? 0.02));
+    glob.needs.food = clamp(glob.needs.food - 4.5 * decay.food * evolutionEfficiency * elapsedHours);
+    glob.needs.water = clamp(glob.needs.water - 5.5 * decay.water * evolutionEfficiency * elapsedHours);
+    glob.needs.clean = clamp(glob.needs.clean - 2.6 * decay.clean * evolutionEfficiency * elapsedHours);
+    glob.needs.fun = clamp(glob.needs.fun - 3.8 * decay.fun * evolutionEfficiency * elapsedHours);
 
     const careAverage = (glob.needs.food + glob.needs.water + glob.needs.clean + glob.needs.fun) / 4;
     if (careAverage < 35) {
@@ -120,6 +124,7 @@ export function adoptGlob(state, speciesId, name) {
     },
     level: 1,
     evolution: 0,
+    declinedEvolution: null,
   };
 
   state.globs.push(glob);
@@ -145,9 +150,10 @@ export function setActiveGlob(state, id) {
 
 export function changeNeeds(glob, changes) {
   const species = getSpecies(glob.speciesId);
+  const evolutionFriendshipBonus = 1 + (glob.evolution ?? 0) * (species.evolutionGrowth?.friendship ?? 0.04);
   Object.entries(changes).forEach(([need, amount]) => {
     const adjustedAmount = need === 'friendship' && amount > 0
-      ? amount * species.behavior.friendshipRate
+      ? amount * species.behavior.friendshipRate * evolutionFriendshipBonus
       : amount;
     glob.needs[need] = clamp((glob.needs[need] ?? 0) + adjustedAmount);
   });
@@ -155,17 +161,85 @@ export function changeNeeds(glob, changes) {
 
 export function addExperience(glob, activity, amount) {
   const species = getSpecies(glob.speciesId);
-  const learnedAmount = Math.max(1, Math.round(amount * species.behavior.learningRate));
+  const evolutionLearningBonus = 1 + (glob.evolution ?? 0) * (species.evolutionGrowth?.learning ?? 0.12);
+  const learnedAmount = Math.max(1, Math.round(amount * species.behavior.learningRate * evolutionLearningBonus));
   glob.xp[activity] = (glob.xp[activity] ?? 0) + learnedAmount;
   glob.xp.total += learnedAmount;
   glob.level = Math.min(20, 1 + Math.floor(glob.xp.total / 60));
   return learnedAmount;
 }
 
+export function getEvolutionBonuses(glob) {
+  const species = getSpecies(glob.speciesId);
+  const stage = Math.max(0, glob.evolution ?? 0);
+  const growth = species.evolutionGrowth ?? { learning: 0.12, response: 0.02, friendship: 0.04, efficiency: 0.02, trait: species.trait };
+  return {
+    stage,
+    learningPercent: Math.round(stage * growth.learning * 100),
+    responsePercent: Math.round(stage * growth.response * 100),
+    friendshipPercent: Math.round(stage * growth.friendship * 100),
+    efficiencyPercent: Math.round(stage * growth.efficiency * 100),
+    trait: growth.trait,
+  };
+}
+
+export function getEvolutionStatus(glob) {
+  const species = getSpecies(glob.speciesId);
+  const currentIndex = clamp(Math.floor(Number(glob.evolution) || 0), 0, species.forms.length - 1);
+  const nextIndex = currentIndex + 1;
+
+  if (nextIndex >= species.forms.length) {
+    return {
+      currentIndex,
+      nextIndex: null,
+      hasNext: false,
+      isMax: true,
+      unlocked: false,
+      declined: false,
+      progress: 100,
+      requiredXp: null,
+      previousXp: EVOLUTION_THRESHOLDS[Math.max(0, currentIndex - 1)] ?? 0,
+    };
+  }
+
+  const requiredXp = EVOLUTION_THRESHOLDS[nextIndex - 1]
+    ?? EVOLUTION_THRESHOLDS.at(-1) + (nextIndex - EVOLUTION_THRESHOLDS.length) * 400;
+  const previousXp = currentIndex === 0 ? 0 : EVOLUTION_THRESHOLDS[currentIndex - 1] ?? 0;
+  const progress = clamp(((glob.xp.total - previousXp) / (requiredXp - previousXp)) * 100);
+
+  return {
+    currentIndex,
+    nextIndex,
+    hasNext: true,
+    isMax: false,
+    unlocked: glob.xp.total >= requiredXp,
+    declined: glob.declinedEvolution === nextIndex,
+    progress,
+    requiredXp,
+    previousXp,
+  };
+}
+
+export function evolveGlob(glob) {
+  const status = getEvolutionStatus(glob);
+  if (!status.hasNext || !status.unlocked) return false;
+  glob.evolution = status.nextIndex;
+  glob.deferredEvolution = null;
+  return true;
+}
+
+export function deferEvolution(glob) {
+  const status = getEvolutionStatus(glob);
+  if (!status.hasNext || !status.unlocked) return false;
+  glob.deferredEvolution = status.nextIndex;
+  return true;
+}
+
 export function respondsToCue(glob, randomValue = Math.random()) {
   const species = getSpecies(glob.speciesId);
+  const evolutionResponseBonus = (glob.evolution ?? 0) * (species.evolutionGrowth?.response ?? 0.02);
   const chance = clamp(
-    species.behavior.responseBase + glob.needs.friendship * species.behavior.friendshipResponse,
+    species.behavior.responseBase + glob.needs.friendship * species.behavior.friendshipResponse + evolutionResponseBonus,
     0,
     0.99,
   );

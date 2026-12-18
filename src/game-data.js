@@ -18,6 +18,7 @@ import black2 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp2.png';
 import black3 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp3.png';
 import black4 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp4.png';
 import globKibble from './assets/items/glob-kibble.svg';
+import globCookies from './assets/items/glob-cookies.svg';
 import appleBites from './assets/items/apple-bites.svg';
 import specialStew from './assets/items/special-stew.svg';
 import freshWater from './assets/items/fresh-water.svg';
@@ -48,6 +49,7 @@ export const FAMILY_PROFILES = {
     description: 'La familia original y la referencia general de los Globs. Se adapta bien a distintas actividades sin especializarse en una sola.',
     secondaryTraits: ['curioso', 'cariñoso', 'juguetón', 'soñador'],
     behavior: { needDecay: { food: 1, water: 1, clean: 1, fun: 1 }, learningRate: 1, friendshipRate: 1, responseBase: 0.94, friendshipResponse: 0.0006 },
+    evolutionGrowth: { learning: 0.1, response: 0.015, friendship: 0.05, efficiency: 0.035, trait: 'Adaptabilidad' },
   },
   red: {
     trait: 'Enérgico',
@@ -55,6 +57,7 @@ export const FAMILY_PROFILES = {
     description: 'Relacionado con el fuego y la energía. Le gusta mantenerse activo y convertir los juegos en retos donde pueda gastar fuerzas.',
     secondaryTraits: ['atrevido', 'impaciente', 'leal', 'travieso'],
     behavior: { needDecay: { food: 1.08, water: 1.12, clean: 1, fun: 1.28 }, learningRate: 1.2, friendshipRate: 1, responseBase: 0.9, friendshipResponse: 0.001 },
+    evolutionGrowth: { learning: 0.17, response: 0.01, friendship: 0.04, efficiency: 0.01, trait: 'Energía competitiva' },
   },
   blue: {
     trait: 'Relajado',
@@ -69,6 +72,7 @@ export const FAMILY_PROFILES = {
     description: 'Basado en patos y en el dinero. Comparte la calma de la familia Verde, pero expresa su personalidad mediante sus peculiares temas.',
     secondaryTraits: ['alegre', 'afortunado', 'sociable', 'despistado'],
     behavior: { needDecay: { food: 0.96, water: 0.96, clean: 1, fun: 0.8 }, learningRate: 0.96, friendshipRate: 1, responseBase: 0.95, friendshipResponse: 0.0004 },
+    evolutionGrowth: { learning: 0.1, response: 0.02, friendship: 0.06, efficiency: 0.05, trait: 'Calma despreocupada' },
   },
   gray: {
     trait: 'Serio',
@@ -83,6 +87,7 @@ export const FAMILY_PROFILES = {
     description: 'No siempre responde como se espera. Necesita más paciencia y una relación sólida para aprovechar lo que aprende.',
     secondaryTraits: ['cambiante', 'caótico', 'cauteloso', 'excéntrico'],
     behavior: { needDecay: { food: 1.05, water: 1.05, clean: 1.08, fun: 1.05 }, learningRate: 0.72, friendshipRate: 0.82, responseBase: 0.55, friendshipResponse: 0.0035 },
+    evolutionGrowth: { learning: 0.2, response: 0.035, friendship: 0.03, efficiency: 0.015, trait: 'Inestabilidad desarrollada' },
   },
   white: {
     trait: 'Aventurero',
@@ -176,6 +181,7 @@ export const ITEM_CATEGORIES = [
 
 export const ITEM_CATALOG = [
   { id: 'glob-kibble', category: 'food', name: 'Croquetas Glob', description: 'Una comida completa para cada día.', art: globKibble, cost: 4, changes: { food: 26, friendship: 1 }, reaction: '¡Crujiente y delicioso!', effect: 'feed' },
+  { id: 'glob-cookies', category: 'food', name: 'Galletas Glob', description: 'Un premio pequeño para compartir juntos.', art: globCookies, cost: 2, changes: { food: 8, fun: 2, friendship: 3 }, reaction: '¡Pide otra moviendo todo el cuerpo!', effect: 'feed' },
   { id: 'apple-bites', category: 'food', name: 'Manzana cortada', description: 'Un tentempié ligero y fresco.', art: appleBites, cost: 3, changes: { food: 16, water: 3, friendship: 0.5 }, reaction: 'Se come hasta el último trocito.', effect: 'feed' },
   { id: 'special-stew', category: 'food', name: 'Guiso especial', description: 'Reconfortante y muy abundante.', art: specialStew, cost: 8, changes: { food: 38, friendship: 2 }, reaction: '¡Esta comida merece una celebración!', effect: 'feed' },
   { id: 'fresh-water', category: 'drink', name: 'Agua fresca', description: 'La mejor opción para hidratarse.', art: freshWater, cost: 0, changes: { water: 30 }, reaction: '¡Glup, glup! Mucho mejor.', effect: 'water' },
