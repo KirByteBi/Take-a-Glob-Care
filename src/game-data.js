@@ -17,6 +17,19 @@ import black1 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp1.png';
 import black2 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp2.png';
 import black3 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp3.png';
 import black4 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp4.png';
+import globKibble from './assets/items/glob-kibble.svg';
+import appleBites from './assets/items/apple-bites.svg';
+import specialStew from './assets/items/special-stew.svg';
+import freshWater from './assets/items/fresh-water.svg';
+import iceWater from './assets/items/ice-water.svg';
+import berryShake from './assets/items/berry-shake.svg';
+import bubbleShampoo from './assets/items/bubble-shampoo.svg';
+import softSponge from './assets/items/soft-sponge.svg';
+import careBrush from './assets/items/care-brush.svg';
+import greenBall from './assets/items/green-ball.svg';
+import starBall from './assets/items/star-ball.svg';
+import skyFrisbee from './assets/items/sky-frisbee.svg';
+import jumpRope from './assets/items/jump-rope.svg';
 
 export const ASSETS = {
   bombot,
@@ -154,34 +167,27 @@ export const NEEDS = [
   { id: 'friendship', label: 'Amistad', icon: '♥', color: '#f18db3' },
 ];
 
-export const CARE_ACTIONS = [
-  {
-    id: 'feed',
-    label: 'Dar de comer',
-    shortLabel: 'Comida',
-    icon: '🍎',
-    cost: 4,
-    changes: { food: 26, friendship: 1 },
-    reaction: '¡Qué rico! Justo lo que necesitaba.',
-  },
-  {
-    id: 'water',
-    label: 'Poner agua fresca',
-    shortLabel: 'Agua',
-    icon: '💧',
-    cost: 0,
-    changes: { water: 30 },
-    reaction: '¡Glup, glup! Mucho mejor.',
-  },
-  {
-    id: 'bath',
-    label: 'Dar un baño',
-    shortLabel: 'Baño',
-    icon: '🫧',
-    cost: 6,
-    changes: { clean: 34, fun: 3, friendship: 1 },
-    reaction: '¡Burbujas! Ha quedado reluciente.',
-  },
+export const ITEM_CATEGORIES = [
+  { id: 'food', label: 'Comida', icon: '●' },
+  { id: 'drink', label: 'Bebida', icon: '◆' },
+  { id: 'clean', label: 'Limpieza', icon: '✦' },
+  { id: 'play', label: 'Jugar', icon: '★' },
+];
+
+export const ITEM_CATALOG = [
+  { id: 'glob-kibble', category: 'food', name: 'Croquetas Glob', description: 'Una comida completa para cada día.', art: globKibble, cost: 4, changes: { food: 26, friendship: 1 }, reaction: '¡Crujiente y delicioso!', effect: 'feed' },
+  { id: 'apple-bites', category: 'food', name: 'Manzana cortada', description: 'Un tentempié ligero y fresco.', art: appleBites, cost: 3, changes: { food: 16, water: 3, friendship: 0.5 }, reaction: 'Se come hasta el último trocito.', effect: 'feed' },
+  { id: 'special-stew', category: 'food', name: 'Guiso especial', description: 'Reconfortante y muy abundante.', art: specialStew, cost: 8, changes: { food: 38, friendship: 2 }, reaction: '¡Esta comida merece una celebración!', effect: 'feed' },
+  { id: 'fresh-water', category: 'drink', name: 'Agua fresca', description: 'La mejor opción para hidratarse.', art: freshWater, cost: 0, changes: { water: 30 }, reaction: '¡Glup, glup! Mucho mejor.', effect: 'water' },
+  { id: 'ice-water', category: 'drink', name: 'Agua con hielo', description: 'Muy refrescante después de jugar.', art: iceWater, cost: 3, changes: { water: 38, fun: 1 }, reaction: '¡Qué fresquita!', effect: 'water' },
+  { id: 'berry-shake', category: 'drink', name: 'Batido de frutas', description: 'Dulce, hidratante y divertido.', art: berryShake, cost: 5, changes: { water: 25, food: 7, fun: 4 }, reaction: 'Se queda saboreando el batido.', effect: 'water' },
+  { id: 'bubble-shampoo', category: 'clean', name: 'Champú de burbujas', description: 'Limpieza profunda con muchas burbujas.', art: bubbleShampoo, cost: 6, changes: { clean: 36, fun: 3, friendship: 1 }, reaction: '¡Ha quedado reluciente!', effect: 'bath' },
+  { id: 'soft-sponge', category: 'clean', name: 'Esponja suave', description: 'Una limpieza rápida y agradable.', art: softSponge, cost: 3, changes: { clean: 22, friendship: 0.5 }, reaction: 'La suciedad desaparece enseguida.', effect: 'bath' },
+  { id: 'care-brush', category: 'clean', name: 'Cepillo de cuidado', description: 'Limpia con calma y fortalece el vínculo.', art: careBrush, cost: 2, changes: { clean: 15, friendship: 2 }, reaction: 'Se relaja mientras lo cepillas.', effect: 'pet' },
+  { id: 'green-ball', category: 'play', name: 'Pelota verde', description: 'Fácil de seguir y perfecta para empezar.', art: greenBall, cost: 0, changes: { fun: 16, friendship: 2, food: -2, water: -3 }, activity: 'ball', xp: 10, reward: 8, reaction: 'ha traído la pelota' },
+  { id: 'star-ball', category: 'play', name: 'Pelota estelar', description: 'Bota de forma impredecible y exige atención.', art: starBall, cost: 2, changes: { fun: 21, friendship: 2, food: -3, water: -3 }, activity: 'ball', xp: 14, reward: 10, reaction: 'ha atrapado la pelota estelar' },
+  { id: 'sky-frisbee', category: 'play', name: 'Frisbee celeste', description: 'Un vuelo largo para practicar la recogida.', art: skyFrisbee, cost: 3, changes: { fun: 23, friendship: 2, food: -3, water: -4 }, activity: 'ball', xp: 16, reward: 11, reaction: 'ha devuelto el frisbee' },
+  { id: 'jump-rope', category: 'play', name: 'Cuerda de salto', description: 'Entrena el ritmo, el salto y la coordinación.', art: jumpRope, cost: 3, changes: { fun: 20, friendship: 2, food: -3, water: -4 }, activity: 'jump', xp: 16, reward: 11, reaction: 'ha completado una ronda de saltos' },
 ];
 
 export const PERSONALITY_REACTIONS = {

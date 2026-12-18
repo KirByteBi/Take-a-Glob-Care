@@ -1,8 +1,9 @@
 import './styles.css';
 import {
   ASSETS,
-  CARE_ACTIONS,
   FACE_INTERACTIONS,
+  ITEM_CATALOG,
+  ITEM_CATEGORIES,
   NEEDS,
   PERSONALITY_REACTIONS,
   SPECIES,
@@ -30,6 +31,7 @@ let state = loadState();
 let view = state.hasAdopted ? 'home' : 'adoption';
 let adoptionSelection = 'green';
 let adoptionName = '';
+let selectedItemCategory = 'food';
 let actionLocked = false;
 let modal = null;
 let lastPetRewardAt = 0;
@@ -179,17 +181,23 @@ function renderHome(glob) {
         <div class="section-heading">
           <div><span class="eyebrow">Tiempo juntos</span><h2>¿Qué hacemos?</h2></div>
         </div>
-        <div class="action-grid">
-          ${CARE_ACTIONS.map((action) => renderCareAction(action)).join('')}
-          <button class="care-action care-action--pet" data-care="pet">
-            <span class="action-icon">♥</span>
-            <span><strong>Mimos</strong><small>Sube la amistad</small></span>
-          </button>
-          <button class="care-action care-action--ball" data-care="ball">
-            <span class="action-icon">⚽</span>
-            <span><strong>Pelota</strong><small>Juega y aprende</small></span>
-          </button>
+        <div class="item-category-tabs" role="tablist" aria-label="Tipos de objetos">
+          ${ITEM_CATEGORIES.map((category) => `
+            <button
+              class="item-category ${selectedItemCategory === category.id ? 'is-active' : ''}"
+              data-item-category="${category.id}"
+              role="tab"
+              aria-selected="${selectedItemCategory === category.id}"
+            ><span>${category.icon}</span>${category.label}</button>
+          `).join('')}
         </div>
+        <div class="item-shelf" role="tabpanel">
+          ${ITEM_CATALOG.filter((item) => item.category === selectedItemCategory).map(renderItemCard).join('')}
+        </div>
+        <button class="care-action care-action--pet" data-care="pet">
+          <span class="action-icon">♥</span>
+          <span><strong>Mimos</strong><small>Sube la amistad</small></span>
+        </button>
         <div class="xp-summary">
           <div><span>Experiencia</span><strong>${glob.xp.total} XP</strong></div>
           <div class="mini-progress"><span style="width:${(glob.xp.total % 60) / 0.6}%"></span></div>
@@ -217,11 +225,14 @@ function renderNeed(glob, need) {
   `;
 }
 
-function renderCareAction(action) {
+function renderItemCard(item) {
   return `
-    <button class="care-action" data-care="${action.id}">
-      <span class="action-icon">${action.icon}</span>
-      <span><strong>${action.shortLabel}</strong><small>${action.cost ? `${action.cost} PyCoins` : 'Gratis'}</small></span>
+    <button class="item-card" data-item-id="${item.id}" title="${escapeHtml(item.description)}">
+      <span class="item-art"><img src="${item.art}" alt="" /></span>
+      <span class="item-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.description)}</small></span>
+      <span class="item-cost ${item.cost === 0 ? 'is-free' : ''}">
+        ${item.cost === 0 ? 'Gratis' : `<img src="${ASSETS.currencies.pycoins}" alt="" />${item.cost}`}
+      </span>
     </button>
   `;
 }
@@ -511,25 +522,23 @@ function reactToFace() {
   }, 2700);
 }
 
-function performCare(actionId) {
-  if (actionLocked) return;
+function useCareItem(item) {
+  if (actionLocked || !item || item.category === 'play') return;
   const glob = getActiveGlob(state);
-  const action = CARE_ACTIONS.find((item) => item.id === actionId);
-  if (!action) return;
 
-  if (state.currencies.pycoins < action.cost) {
-    showBombot('Te faltan PyCoins. Juega con la pelota para conseguir más.');
+  if (state.currencies.pycoins < item.cost) {
+    showBombot('Te faltan PyCoins. Utiliza un juguete gratuito para conseguir más.');
     return;
   }
 
-  state.currencies.pycoins -= action.cost;
-  changeNeeds(glob, action.changes);
+  state.currencies.pycoins -= item.cost;
+  changeNeeds(glob, item.changes);
   state.stats.totalCareActions += 1;
   saveState(state);
-  createEffects(action.id);
+  createEffects(item.effect);
   document.querySelector('#glob-interaction')?.classList.add('is-reacting');
   actionLocked = true;
-  showToast(action.reaction, action.icon);
+  showToast(`${item.name}: ${item.reaction}`, '✦');
   setTimeout(() => {
     actionLocked = false;
     render();
@@ -592,11 +601,16 @@ function setupPetting() {
   target.addEventListener('pointercancel', finish);
 }
 
-function playBall() {
-  if (actionLocked) return;
+function playWithItem(item) {
+  if (actionLocked || !item || item.category !== 'play') return;
   const glob = getActiveGlob(state);
   if (!canPerform(glob)) {
     showBombot(`${glob.name} necesita comer, beber o descansar antes de jugar.`);
+    return;
+  }
+
+  if (state.currencies.pycoins < item.cost) {
+    showBombot(`Necesitas ${item.cost - state.currencies.pycoins} PyCoins más para usar ${item.name}.`);
     return;
   }
 
@@ -615,28 +629,36 @@ function playBall() {
   const room = document.querySelector('.room-card');
   const stage = document.querySelector('#glob-interaction');
   if (!room || !stage) return;
+  state.currencies.pycoins -= item.cost;
   actionLocked = true;
 
-  const ball = document.createElement('div');
-  ball.className = 'thrown-ball';
-  ball.textContent = '⚽';
-  ball.style.setProperty('--ball-x', `${15 + Math.random() * 65}%`);
-  room.append(ball);
-  requestAnimationFrame(() => ball.classList.add('is-thrown'));
-  setTimeout(() => stage.classList.add('is-fetching'), 420);
+  const playObject = document.createElement('img');
+  playObject.src = item.art;
+  playObject.alt = '';
+  playObject.className = `play-object play-object--${item.activity}`;
+  room.append(playObject);
+
+  if (item.activity === 'jump') {
+    requestAnimationFrame(() => playObject.classList.add('is-active'));
+    setTimeout(() => stage.classList.add('is-jumping'), 250);
+  } else {
+    playObject.style.setProperty('--object-x', `${15 + Math.random() * 65}%`);
+    requestAnimationFrame(() => playObject.classList.add('is-thrown'));
+    setTimeout(() => stage.classList.add('is-fetching'), 420);
+  }
 
   setTimeout(() => {
-    changeNeeds(glob, { fun: 18, friendship: 2, food: -2, water: -3 });
-    const learnedXp = addExperience(glob, 'ball', 12);
-    state.currencies.pycoins += 10;
-    state.stats.ballsFetched += 1;
+    changeNeeds(glob, item.changes);
+    const learnedXp = addExperience(glob, item.activity, item.xp);
+    state.currencies.pycoins += item.reward;
+    if (item.activity === 'ball') state.stats.ballsFetched += 1;
     state.stats.totalCareActions += 1;
     saveState(state);
-    ball.remove();
+    playObject.remove();
     actionLocked = false;
-    showToast(`${glob.name} ha traído la pelota: +${learnedXp} XP · +10 PyCoins`, '⚽');
+    showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP · +${item.reward} PyCoins`, '★');
     render();
-  }, 2500);
+  }, 2600);
 }
 
 function navigate(nextView) {
@@ -682,12 +704,24 @@ app.addEventListener('click', (event) => {
     return;
   }
 
+  const categoryButton = event.target.closest('[data-item-category]');
+  if (categoryButton) {
+    selectedItemCategory = categoryButton.dataset.itemCategory;
+    render();
+    return;
+  }
+
+  const itemButton = event.target.closest('[data-item-id]');
+  if (itemButton) {
+    const item = ITEM_CATALOG.find((candidate) => candidate.id === itemButton.dataset.itemId);
+    if (item?.category === 'play') playWithItem(item);
+    else useCareItem(item);
+    return;
+  }
+
   const careButton = event.target.closest('[data-care]');
   if (careButton) {
-    const care = careButton.dataset.care;
-    if (care === 'ball') playBall();
-    else if (care === 'pet') rewardPetting();
-    else performCare(care);
+    if (careButton.dataset.care === 'pet') rewardPetting();
     return;
   }
 
