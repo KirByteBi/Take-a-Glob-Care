@@ -12,10 +12,12 @@ import {
 } from './game-data.js';
 import {
   addExperience,
+  addGlobalExperience,
   adoptGlob,
   applyTimeDecay,
   canPerform,
   changeNeeds,
+  claimDailyPlayReward,
   evolveGlob,
   getActiveGlob,
   getCareAverage,
@@ -25,6 +27,7 @@ import {
   getMood,
   keepCurrentForm,
   loadState,
+  meetsUnlock,
   purchaseEvolution,
   resetSave,
   respondsToCue,
@@ -96,6 +99,25 @@ const escapeHtml = (value) =>
 const formatNumber = (value) => new Intl.NumberFormat('es-ES').format(Math.floor(value));
 const rounded = (value) => Math.round(Math.max(0, Math.min(100, value)));
 
+function grantCaretakerExperience(glob, amount) {
+  const previousXp = state.progression.globalXp;
+  const gained = addGlobalExperience(state, glob, amount);
+  const unlocked = ITEM_CATALOG.filter((item) => item.unlock?.type === 'xp'
+    && previousXp < item.unlock.amount
+    && state.progression.globalXp >= item.unlock.amount);
+  unlocked.forEach((item) => {
+    state.progression.unlockCredits[item.id] = glob.id;
+  });
+  return { gained, unlocked };
+}
+
+function announceProductUnlocks(unlocked, glob) {
+  if (!unlocked.length) return;
+  const firstNames = unlocked.slice(0, 2).map((item) => item.name).join(' y ');
+  const extra = unlocked.length > 2 ? ` y ${unlocked.length - 2} productos más` : '';
+  setTimeout(() => showBombot(`${glob.name} ha desbloqueado ${firstNames}${extra} en el supermercado.`), 420);
+}
+
 function render() {
   applyTimeDecay(state);
   if (!state.hasAdopted) {
@@ -131,7 +153,8 @@ function renderHeader(glob) {
         <span class="brand-mark" aria-hidden="true">G</span>
         <span><strong>Take a Glob Care</strong><small>${escapeHtml(glob.name)} está ${getMood(glob).label.toLowerCase()}</small></span>
       </button>
-      <div class="wallet" aria-label="Monedas">
+      <div class="wallet" aria-label="Monedas y experiencia">
+        <div class="caretaker-xp" title="Experiencia global de cuidador"><span>✦</span><strong>${formatNumber(state.progression.globalXp)} XP</strong></div>
         ${renderCurrency('pycoins', 'PyCoins', true)}
         ${renderCurrency('globets', 'Globets', false)}
       </div>
@@ -150,6 +173,7 @@ function renderCurrency(id, label, active) {
 }
 
 function renderNavigation() {
+  const activeSection = ['shop', 'secondhand', 'interior', 'adoption'].includes(view) ? 'shopping' : view;
   const navItems = [
     ['home', '⌂', 'Hogar'],
     ['shopping', '▣', 'Compras'],
@@ -162,7 +186,7 @@ function renderNavigation() {
       ${navItems
         .map(
           ([id, icon, label]) => `
-            <button class="nav-button ${view === id ? 'is-active' : ''}" data-view="${id}">
+            <button class="nav-button ${activeSection === id ? 'is-active' : ''}" data-view="${id}">
               <span aria-hidden="true">${icon}</span><small>${label}</small>
             </button>
           `,
@@ -290,20 +314,30 @@ function renderInventoryShelf(categoryId) {
   }).join('');
 }
 
+function describeUnlock(requirement) {
+  if (!requirement || requirement.type === 'starter') return 'Disponible desde el inicio';
+  if (requirement.type === 'xp') return `${requirement.amount} XP de cuidador`;
+  if (requirement.type === 'contest') return `Gana ${requirement.contest} · ${requirement.difficulty}`;
+  return 'Requisito pendiente';
+}
+
 function renderShopItem(item) {
   const quantity = state.inventory[item.id] ?? 0;
   const durableOwned = !isConsumableItem(item) && quantity > 0;
+  const unlocked = meetsUnlock(state, item.unlock);
+  const currencyId = item.currency ?? 'pycoins';
   return `
-    <article class="shop-item card">
+    <article class="shop-item card ${unlocked ? '' : 'is-locked'}">
       <div class="shop-item-art"><img src="${item.art}" alt="${escapeHtml(item.name)}" /></div>
       <div class="shop-item-copy">
-        <span class="shop-category">${ITEM_CATEGORIES.find((category) => category.id === item.category)?.label ?? ''}</span>
+        <span class="shop-category">${ITEM_CATEGORIES.find((category) => category.id === item.category)?.label ?? ''} · ${String(item.tier).padStart(2, '0')}</span>
         <h3>${escapeHtml(item.name)}</h3>
         <p>${escapeHtml(item.description)}</p>
+        ${unlocked ? '' : `<div class="unlock-requirement"><span>◆</span>${escapeHtml(describeUnlock(item.unlock))}</div>`}
         <div class="shop-item-footer">
           <span class="owned-count">${durableOwned ? 'En tu mochila' : `Tienes ${quantity}`}</span>
-          <button class="primary-button" data-buy-item="${item.id}" ${durableOwned ? 'disabled' : ''}>
-            ${durableOwned ? 'Comprado' : item.cost === 0 ? 'Conseguir' : `<img src="${ASSETS.currencies.pycoins}" alt="" /> ${item.cost}`}
+          <button class="primary-button" data-buy-item="${item.id}" ${durableOwned || !unlocked ? 'disabled' : ''}>
+            ${!unlocked ? 'Bloqueado' : durableOwned ? 'Comprado' : item.cost === 0 ? 'Conseguir' : `<img src="${ASSETS.currencies[currencyId]}" alt="" /> ${item.cost}`}
           </button>
         </div>
       </div>
@@ -349,7 +383,8 @@ function renderSecondHandShop() {
         ${ownedItems.length ? ownedItems.map((item) => {
           const quantity = state.inventory[item.id];
           const sellPrice = Math.max(1, Math.floor(item.cost / 2));
-          return `<article class="secondhand-item card"><img src="${item.art}" alt="${escapeHtml(item.name)}" /><div><h3>${escapeHtml(item.name)}</h3><p>${isConsumableItem(item) ? `Cantidad: ${quantity}` : 'Objeto duradero'}</p></div><button class="secondary-button" data-sell-item="${item.id}">Vender por ${sellPrice}</button></article>`;
+          const sellCurrency = item.currency === 'globets' ? 'Globets' : 'PyCoins';
+          return `<article class="secondhand-item card"><img src="${item.art}" alt="${escapeHtml(item.name)}" /><div><h3>${escapeHtml(item.name)}</h3><p>${isConsumableItem(item) ? `Cantidad: ${quantity}` : 'Objeto duradero'}</p></div><button class="secondary-button" data-sell-item="${item.id}">Vender por ${sellPrice} ${sellCurrency}</button></article>`;
         }).join('') : '<div class="empty-shop card"><span>□</span><h2>No tienes objetos para vender</h2><p>Compra suministros en el supermercado o conserva los que ya posees.</p></div>'}
       </div>
     </section>
@@ -394,13 +429,10 @@ function renderFirstAdoption() {
       <section class="welcome-panel">
         <div class="welcome-copy">
           <span class="logo-lockup"><b>G</b> Take a Glob Care</span>
-          <span class="eyebrow">Centro de adopción de Bombot</span>
+          <span class="eyebrow">Criadero de Globs</span>
           <h1>Tu nueva amistad<br />empieza aquí.</h1>
-          <p>Conoce a los Globs, elige a tu primer compañero y aprended a cuidaros el uno al otro.</p>
-          <div class="bombot-dialogue">
-            <img src="${ASSETS.bombot}" alt="Bombot" />
-            <div><strong>¡Hola! Soy Bombot.</strong><p>Tu primera adopción es gratis. Elige con calma: cada Glob tiene su propio carácter.</p></div>
-          </div>
+          <p>Conoce a los Globs, elige a tu primer compañero y aprended a cuidaros el uno al otro. La primera adopción corre a cargo del criadero.</p>
+          <div class="breeder-welcome"><span aria-hidden="true">♡</span><div><strong>Primera adopción gratuita</strong><p>Elige con calma: cada familia tiene una actitud fija y cada Glob posee rasgos individuales.</p></div></div>
         </div>
         <div class="welcome-art" style="--species-color:${selected.color}">
           <div class="art-orbit"><span></span><span></span><span></span></div>
@@ -787,7 +819,7 @@ function createScrubBubble(clientX, clientY) {
 
 function beginItemDrag(event) {
   const source = event.target.closest('[data-drag-item]');
-  if (!source || view !== 'home' || actionLocked) return;
+  if (!source || view !== 'home' || actionLocked || dragSession) return;
   const item = ITEM_CATALOG.find((candidate) => candidate.id === source.dataset.dragItem);
   if (!item || (state.inventory[item.id] ?? 0) <= 0) return;
   event.preventDefault();
@@ -801,6 +833,8 @@ function beginItemDrag(event) {
   dragSession = {
     item,
     ghost,
+    source,
+    pointerId: event.pointerId,
     x: event.clientX,
     y: event.clientY,
     lastX: event.clientX,
@@ -811,6 +845,7 @@ function beginItemDrag(event) {
     scrubDistance: 0,
     bubbleDistance: 0,
   };
+  source.setPointerCapture?.(event.pointerId);
   ghost.style.left = `${event.clientX}px`;
   ghost.style.top = `${event.clientY}px`;
   source.classList.add('is-dragging');
@@ -819,7 +854,7 @@ function beginItemDrag(event) {
 }
 
 function moveItemDrag(event) {
-  if (!dragSession) return;
+  if (!dragSession || event.pointerId !== dragSession.pointerId) return;
   event.preventDefault();
   const now = performance.now();
   const elapsed = Math.max(8, now - dragSession.lastTime);
@@ -851,7 +886,7 @@ function moveItemDrag(event) {
 }
 
 function finishItemDrag(event) {
-  if (!dragSession) return;
+  if (!dragSession || event.pointerId !== dragSession.pointerId) return;
   const session = dragSession;
   dragSession = null;
   const room = document.querySelector('.room-card');
@@ -860,6 +895,7 @@ function finishItemDrag(event) {
   const inRoom = roomRect && pointInsideRect(event.clientX, event.clientY, roomRect);
   const overGlob = globRect && pointInsideRect(event.clientX, event.clientY, globRect);
 
+  if (session.source?.hasPointerCapture?.(session.pointerId)) session.source.releasePointerCapture(session.pointerId);
   session.ghost.remove();
   document.querySelector('[data-drag-item].is-dragging')?.classList.remove('is-dragging');
   document.body.classList.remove('is-dragging-item');
@@ -895,6 +931,18 @@ function finishItemDrag(event) {
   else showToast(`Suelta ${session.item.name} sobre el Glob.`, '↩');
 }
 
+function cancelItemDrag(event = null) {
+  if (!dragSession || (event?.pointerId != null && event.pointerId !== dragSession.pointerId)) return;
+  const session = dragSession;
+  dragSession = null;
+  if (session.source?.hasPointerCapture?.(session.pointerId)) session.source.releasePointerCapture(session.pointerId);
+  session.ghost.remove();
+  session.source?.classList.remove('is-dragging');
+  document.body.classList.remove('is-dragging-item');
+  document.querySelector('.room-card')?.classList.remove('is-awaiting-drop');
+  document.querySelector('#glob-interaction')?.classList.remove('is-drop-target');
+}
+
 function consumeInventoryItem(item) {
   if (!isConsumableItem(item)) return true;
   const quantity = state.inventory[item.id] ?? 0;
@@ -912,12 +960,22 @@ function useCareItem(item) {
   }
 
   changeNeeds(glob, item.changes);
+  const evolutionBefore = getEvolutionStatus(glob);
+  const bonusXp = item.xpGrant ? addExperience(glob, 'care', item.xpGrant) : 0;
+  const evolutionAfter = getEvolutionStatus(glob);
+  const evolutionUnlockedNow = evolutionAfter.unlocked && !evolutionBefore.unlocked;
+  const caretakerProgress = grantCaretakerExperience(glob, 1);
   state.stats.totalCareActions += 1;
   saveState(state);
   createEffects(item.effect);
   document.querySelector('#glob-interaction')?.classList.add('is-reacting');
   actionLocked = true;
-  showToast(`${item.name}: ${item.reaction}`, '✦');
+  showToast(`${item.name}: ${item.reaction}${bonusXp ? ` · +${bonusXp} XP` : ''}`, '✦');
+  if (evolutionUnlockedNow) {
+    setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. La decisión está disponible en su ficha.`), 350);
+  } else {
+    announceProductUnlocks(caretakerProgress.unlocked, glob);
+  }
   setTimeout(() => {
     actionLocked = false;
     render();
@@ -1144,20 +1202,26 @@ function playWithItem(item, throwGesture = null) {
     changeNeeds(glob, item.changes);
     const evolutionBefore = getEvolutionStatus(glob);
     const learnedXp = addExperience(glob, item.activity, item.xp);
+    const caretakerProgress = grantCaretakerExperience(glob, Math.max(2, Math.round(learnedXp * 0.45)));
+    const globalXp = caretakerProgress.gained;
     const evolutionAfter = getEvolutionStatus(glob);
     const evolutionUnlockedNow = evolutionAfter.unlocked
       && !evolutionBefore.unlocked
       && evolutionAfter.nextIndex === evolutionBefore.nextIndex;
-    state.currencies.pycoins += item.reward;
+    const earnedPycoins = claimDailyPlayReward(state, item.reward);
+    state.currencies.pycoins += earnedPycoins;
     if (item.activity === 'ball') state.stats.ballsFetched += 1;
     state.stats.totalCareActions += 1;
     saveState(state);
     playObject.remove();
     actionLocked = false;
-    showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP · +${item.reward} PyCoins`, '★');
+    const coinMessage = earnedPycoins ? ` · +${earnedPycoins} PyCoins` : ' · recompensa diaria completada';
+    showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP · +${globalXp} XP cuidador${coinMessage}`, '★');
     render();
     if (evolutionUnlockedNow) {
-      setTimeout(() => showBombot(`${glob.name} ha desbloqueado una evolución. Ve a su ficha para decidir si quieres aplicarla o conservar su forma actual.`), 350);
+      setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. Ve a su ficha para decidir si dejas que evolucione o conservas su forma.`), 350);
+    } else {
+      announceProductUnlocks(caretakerProgress.unlocked, glob);
     }
   }, 2600);
 }
@@ -1178,6 +1242,20 @@ app.addEventListener('input', (event) => {
 });
 
 app.addEventListener('keydown', (event) => {
+  if (event.ctrlKey && event.altKey && event.code === 'KeyR') {
+    event.preventDefault();
+    resetSave();
+    state = loadState();
+    view = 'adoption';
+    modal = null;
+    adoptionName = '';
+    adoptionSelection = 'green';
+    selectedItemCategory = 'food';
+    cancelItemDrag();
+    render();
+    showToast('Partida reiniciada al instante.', '↻');
+    return;
+  }
   if (event.key === 'Enter' && event.target.id === 'glob-name') {
     document.querySelector('[data-action="first-adopt"]')?.click();
   }
@@ -1193,7 +1271,11 @@ app.addEventListener('keydown', (event) => {
 app.addEventListener('pointerdown', beginItemDrag);
 window.addEventListener('pointermove', moveItemDrag, { passive: false });
 window.addEventListener('pointerup', finishItemDrag);
-window.addEventListener('pointercancel', finishItemDrag);
+window.addEventListener('pointercancel', cancelItemDrag);
+window.addEventListener('blur', () => cancelItemDrag());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelItemDrag();
+});
 
 app.addEventListener('click', (event) => {
   const speciesButton = event.target.closest('[data-species]');
@@ -1217,17 +1299,32 @@ app.addEventListener('click', (event) => {
     return;
   }
 
+  const keyboardItem = event.target.closest('[data-drag-item]');
+  if (keyboardItem && event.detail === 0) {
+    const item = ITEM_CATALOG.find((candidate) => candidate.id === keyboardItem.dataset.dragItem);
+    if (!item) return;
+    if (item.activity) playWithItem(item);
+    else useCareItem(item);
+    return;
+  }
+
   const buyButton = event.target.closest('[data-buy-item]');
   if (buyButton) {
     const item = ITEM_CATALOG.find((candidate) => candidate.id === buyButton.dataset.buyItem);
     if (!item) return;
-    const alreadyOwned = (state.inventory[item.id] ?? 0) > 0;
-    if (!isConsumableItem(item) && alreadyOwned) return;
-    if (state.currencies.pycoins < item.cost) {
-      showToast(`Te faltan ${item.cost - state.currencies.pycoins} PyCoins.`, '!');
+    if (!meetsUnlock(state, item.unlock)) {
+      showToast(`Aún no has cumplido: ${describeUnlock(item.unlock)}.`, '◆');
       return;
     }
-    state.currencies.pycoins -= item.cost;
+    const alreadyOwned = (state.inventory[item.id] ?? 0) > 0;
+    if (!isConsumableItem(item) && alreadyOwned) return;
+    const currencyId = item.currency ?? 'pycoins';
+    const currencyLabel = currencyId === 'globets' ? 'Globets' : 'PyCoins';
+    if (state.currencies[currencyId] < item.cost) {
+      showToast(`Te faltan ${item.cost - state.currencies[currencyId]} ${currencyLabel}.`, '!');
+      return;
+    }
+    state.currencies[currencyId] -= item.cost;
     state.inventory[item.id] = (state.inventory[item.id] ?? 0) + 1;
     saveState(state);
     render();
@@ -1240,11 +1337,13 @@ app.addEventListener('click', (event) => {
     const item = ITEM_CATALOG.find((candidate) => candidate.id === sellButton.dataset.sellItem);
     if (!item || (state.inventory[item.id] ?? 0) <= 0) return;
     const sellPrice = Math.max(1, Math.floor(item.cost / 2));
+    const currencyId = item.currency ?? 'pycoins';
+    const currencyLabel = currencyId === 'globets' ? 'Globets' : 'PyCoins';
     state.inventory[item.id] -= 1;
-    state.currencies.pycoins += sellPrice;
+    state.currencies[currencyId] += sellPrice;
     saveState(state);
     render();
-    showToast(`Has vendido ${item.name} por ${sellPrice} PyCoins.`, '◇');
+    showToast(`Has vendido ${item.name} por ${sellPrice} ${currencyLabel}.`, '◇');
     return;
   }
 

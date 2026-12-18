@@ -96,7 +96,8 @@ function productDescription(category, index) {
     food: 'Alimenta y reconforta al Glob.', drink: 'Hidrata y refresca al Glob.', clean: 'Ayuda a mantenerlo limpio.',
     ball: 'Entrena la recogida y la reacción.', frisbee: 'Entrena distancia, agilidad y recogida.', rope: 'Entrena salto, ritmo y coordinación.',
   }[category];
-  return `${purpose} ${tier}`;
+  const experienceNote = ['food', 'drink', 'clean'].includes(category) && index >= 9 ? ' También aporta experiencia.' : '';
+  return `${purpose} ${tier}${experienceNote}`;
 }
 
 function makeProduct(category, entry, index, artOverrides) {
@@ -114,11 +115,17 @@ function makeProduct(category, entry, index, artOverrides) {
       : category === 'clean' ? { clean: 20 + index * 1.8, friendship: isCleaningTool ? 1.5 : 0.5 }
         : { fun: 15 + index * 0.7, friendship: 1.5, food: -2, water: -3 };
 
+  const currency = index >= 9 ? 'globets' : 'pycoins';
+  const cost = currency === 'globets' ? 3 + (index - 9) * 2 : priceBase + index * (isCare ? 2 : 6);
+  const xpGrant = isCare && index >= 9 ? 5 + (index - 9) * 3 : 0;
+
   return {
     id, category, name,
     description: productDescription(category, index),
     art: artOverrides[id] ?? svgArt(category, index),
-    cost: priceBase + index * (isCare ? 2 : 6),
+    cost,
+    currency,
+    xpGrant,
     ownership,
     interaction: { type: interactionType, target: category === 'rope' ? 'room' : 'glob', minDistance: interactionType === 'scrub' ? 75 : 0 },
     changes,

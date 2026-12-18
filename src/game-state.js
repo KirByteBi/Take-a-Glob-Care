@@ -25,6 +25,16 @@ export function createInitialState() {
     },
     purchasableEvolutions: [],
     inventory: {},
+    progression: {
+      globalXp: 0,
+      completedContests: [],
+      contestScores: {},
+      unlockCredits: {},
+    },
+    daily: {
+      date: '',
+      rewardedPlaySessions: 0,
+    },
     lastUpdatedAt: Date.now(),
   };
 }
@@ -40,6 +50,13 @@ function normalizeState(candidate) {
     stats: { ...fallback.stats, ...candidate.stats },
     purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
     inventory: candidate.inventory && typeof candidate.inventory === 'object' ? candidate.inventory : {},
+    progression: {
+      ...fallback.progression,
+      ...(candidate.progression ?? {}),
+      completedContests: Array.isArray(candidate.progression?.completedContests) ? candidate.progression.completedContests : [],
+      unlockCredits: candidate.progression?.unlockCredits && typeof candidate.progression.unlockCredits === 'object' ? candidate.progression.unlockCredits : {},
+    },
+    daily: { ...fallback.daily, ...(candidate.daily ?? {}) },
     globs: Array.isArray(candidate.globs) ? candidate.globs : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
   };
@@ -53,6 +70,58 @@ export function loadState() {
     console.warn('No se pudo cargar la partida guardada.', error);
     return createInitialState();
   }
+}
+
+export function meetsUnlock(state, requirement) {
+  if (!requirement || requirement.type === 'starter') return true;
+  if (requirement.type === 'xp') return state.progression.globalXp >= requirement.amount;
+  if (requirement.type === 'contest') {
+    return state.progression.completedContests.includes(`${requirement.contest}:${requirement.difficulty}`);
+  }
+  return false;
+}
+
+export function addGlobalExperience(state, glob, amount) {
+  const gained = Math.max(0, Math.round(amount));
+  state.progression.globalXp += gained;
+  return gained;
+}
+
+export function claimDailyPlayReward(state, baseReward) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (state.daily.date !== today) {
+    state.daily.date = today;
+    state.daily.rewardedPlaySessions = 0;
+  }
+  const slot = state.daily.rewardedPlaySessions;
+  state.daily.rewardedPlaySessions += 1;
+  if (slot >= 5) return 0;
+  const multiplier = [1, 0.8, 0.6, 0.4, 0.25][slot];
+  return Math.max(1, Math.round(baseReward * multiplier));
+}
+
+export function completeContest(state, glob, category, difficulty, score, rewards) {
+  const key = `${category}:${difficulty}`;
+  const previousBest = Number(state.progression.contestScores[key] ?? 0);
+  state.progression.contestScores[key] = Math.max(previousBest, Math.round(score));
+  const passed = score >= 70;
+  const firstWin = passed && !state.progression.completedContests.includes(key);
+
+  if (firstWin) {
+    const relatedCategories = category === 'disc' ? ['disc', 'ball', 'frisbee']
+      : category === 'jump' ? ['jump', 'rope']
+        : ['care', 'food', 'drink', 'clean'];
+    relatedCategories.forEach((related) => {
+      const relatedKey = `${related}:${difficulty}`;
+      if (!state.progression.completedContests.includes(relatedKey)) state.progression.completedContests.push(relatedKey);
+    });
+    state.currencies.pycoins += rewards.pycoins;
+    state.currencies.globets += rewards.globets;
+    state.progression.unlockCredits[key] = glob.id;
+  }
+
+  saveState(state);
+  return { passed, firstWin, previousBest, bestScore: state.progression.contestScores[key] };
 }
 
 export function saveState(state) {

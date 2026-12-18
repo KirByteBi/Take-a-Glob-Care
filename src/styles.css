@@ -160,7 +160,6 @@ h1, h2, h3, .brand strong { font-family: 'Fredoka', 'DM Sans', sans-serif; }
 .care-action strong, .care-action small { display: block; }
 .care-action strong { font-size: .78rem; }
 .care-action small { margin-top: 2px; color: var(--muted); font-size: .63rem; }
-.care-action--pet .action-icon { color: var(--pink); }
 .care-action--ball { color: #fff; background: var(--green); }
 .care-action--ball:hover { color: #fff; background: var(--green-dark); }
 .care-action--ball .action-icon { color: initial; }
@@ -765,7 +764,7 @@ body.is-dragging-item {
 }
 
 .shop-toolbar h2 { margin: 0; }
-.shop-toolbar .item-category-tabs { width: min(500px, 55%); grid-template-columns: repeat(4, 1fr); margin: 0; }
+.shop-toolbar .item-category-tabs { width: min(720px, 66%); grid-template-columns: repeat(6, minmax(76px, 1fr)); margin: 0; }
 
 .shop-grid {
   display: grid;
@@ -983,3 +982,106 @@ body.is-dragging-item {
   75% { transform: translateX(-50%) scale(.84,1.05) rotateX(270deg) rotate(2deg); }
   100% { transform: translateX(-50%) scale(1) rotateX(360deg) rotate(-2deg); }
 }
+
+
+/* Fluidez general, progreso y catálogo bloqueado */
+.main-content > section {
+  animation: scene-enter 280ms cubic-bezier(.2,.75,.25,1) both;
+}
+
+@keyframes scene-enter {
+  from { opacity: 0; transform: translateY(10px) scale(.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.caretaker-xp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 43px;
+  padding: 0 11px;
+  border-radius: 15px;
+  color: var(--black);
+  background: color-mix(in srgb, var(--yellow) 55%, white);
+  font-size: .66rem;
+  white-space: nowrap;
+}
+
+.caretaker-xp span { color: var(--green-dark); font-size: .9rem; }
+
+.shop-item.is-locked {
+  border-color: color-mix(in srgb, var(--black) 16%, transparent);
+  background: color-mix(in srgb, var(--black) 3%, var(--paper));
+}
+
+.shop-item.is-locked .shop-item-art img {
+  filter: grayscale(.85) contrast(.7);
+  opacity: .58;
+}
+
+.unlock-requirement {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 12px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  color: var(--black);
+  background: color-mix(in srgb, var(--yellow) 28%, white);
+  font-size: .57rem;
+  font-weight: 800;
+}
+
+.unlock-requirement span { color: var(--pink); }
+
+@media (max-width: 760px) {
+  .caretaker-xp { min-height: 35px; padding: 0 8px; }
+  .caretaker-xp strong { font-size: .58rem; }
+  .actions-card {
+    position: sticky;
+    z-index: 28;
+    bottom: 82px;
+    order: 2;
+    max-height: 245px;
+    overflow: hidden;
+    border-color: color-mix(in srgb, var(--blue) 45%, var(--line));
+    box-shadow: 0 16px 45px rgba(31,33,40,.2);
+  }
+  .needs-card { order: 3; }
+  .actions-card .section-heading { margin-bottom: 8px; }
+  .actions-card .section-heading h2 { font-size: 1rem; }
+  .actions-card .section-heading .eyebrow { display: none; }
+  .actions-card .item-category-tabs {
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 3px;
+    scroll-snap-type: x mandatory;
+  }
+  .actions-card .item-category { flex: 0 0 auto; min-width: 82px; scroll-snap-align: start; }
+  .actions-card .item-shelf { max-height: 125px; overflow-y: auto; }
+  .actions-card .xp-summary { display: none; }
+  .shop-toolbar .item-category-tabs {
+    display: flex;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 4px;
+    scroll-snap-type: x mandatory;
+  }
+  .shop-toolbar .item-category { flex: 0 0 100px; scroll-snap-align: start; }
+}
+
+.breeder-welcome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 500px;
+  margin-top: 22px;
+  padding: 13px 16px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 18px;
+  background: rgba(255,255,255,.08);
+}
+.breeder-welcome > span { display: grid; flex: 0 0 54px; place-items: center; width: 54px; height: 54px; border-radius: 18px; color: var(--pink); background: white; font-size: 1.8rem; }
+.breeder-welcome strong { font-family: 'Fredoka'; }
+.breeder-welcome p { margin: 3px 0 0; color: rgba(255,255,255,.7); font-size: .72rem; line-height: 1.4; }
