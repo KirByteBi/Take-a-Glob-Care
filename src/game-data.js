@@ -10,6 +10,9 @@ import green4 from '../Recursos/Green/Rewmped_Green_SK-EVO4.png';
 import red1 from '../Recursos/Red/Rewmped_Red_SK-EVO1.png';
 import red2 from '../Recursos/Red/Rewmped_Red_SK-EVO2.png';
 import red3 from '../Recursos/Red/Rewmped_Red_SK-EVO3.png';
+import ducky1 from '../Recursos/DuckyRewamp-SKIN/Ducky-Rewamp1.png';
+import ducky2 from '../Recursos/DuckyRewamp-SKIN/Ducky-Rewamp2.png';
+import ducky3 from '../Recursos/DuckyRewamp-SKIN/Ducky-Rewamp3.png';
 import black1 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp1.png';
 import black2 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp2.png';
 import black3 from '../Recursos/BlackRewamp (SKIN)/BlackRewamp3.png';
@@ -112,15 +115,14 @@ export const SPECIES = [
   {
     ...FAMILY_PROFILES.yellow,
     id: 'yellow',
-    name: 'Glob Amarillo',
-    shortName: 'Amarillo',
+    name: 'Ducky Glob',
+    shortName: 'Ducky',
     color: '#ffd64a',
     ink: '#705400',
-    art: green1,
-    forms: [green1],
-    artFilter: 'hue-rotate(280deg) saturate(1.45) brightness(1.08)',
+    art: ducky1,
+    forms: [ducky1, ducky2, ducky3],
+    artFilter: '',
     adoptionCost: 280,
-    provisional: true,
   },
   {
     ...FAMILY_PROFILES.black,

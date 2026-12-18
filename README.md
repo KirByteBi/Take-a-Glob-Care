@@ -37,10 +37,10 @@ La primera adopción es gratuita. El jugador puede empezar con uno de estos comp
 
 - Glob Verde.
 - Glob Rojo.
-- Glob Amarillo.
+- Ducky Glob.
 - Glob Negro.
 
-Los siguientes Globs se adoptan utilizando **PyCoins**. El diseño actual del Glob Amarillo es provisional hasta disponer de su ilustración definitiva.
+Los siguientes Globs se adoptan utilizando **PyCoins**.
 
 ## Familias de Globs
 
