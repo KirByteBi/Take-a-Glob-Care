@@ -98,6 +98,8 @@ export const SPECIES = [
     art: green1,
     forms: [green1, green2, green3, green4],
     artFilter: '',
+    faceZone: { left: '29%', top: '56%', width: '40%', height: '25%' },
+    faceLabel: 'Tocar la carita del Glob Verde',
     adoptionCost: 260,
   },
   {
@@ -110,6 +112,8 @@ export const SPECIES = [
     art: red1,
     forms: [red1, red2, red3],
     artFilter: '',
+    faceZone: { left: '27%', top: '55%', width: '42%', height: '27%' },
+    faceLabel: 'Tocar la carita del Glob Rojo',
     adoptionCost: 300,
   },
   {
@@ -122,6 +126,8 @@ export const SPECIES = [
     art: ducky1,
     forms: [ducky1, ducky2, ducky3],
     artFilter: '',
+    faceZone: { left: '27%', top: '55%', width: '42%', height: '28%' },
+    faceLabel: 'Tocar la carita de Ducky Glob',
     adoptionCost: 280,
   },
   {
@@ -134,16 +140,18 @@ export const SPECIES = [
     art: black1,
     forms: [black1, black2, black3, black4],
     artFilter: '',
+    faceZone: { left: '20%', top: '48%', width: '60%', height: '37%' },
+    faceLabel: 'Tocar las estrellas del Glob Negro',
     adoptionCost: 340,
   },
 ];
 
 export const NEEDS = [
-  { id: 'food', label: 'Comida', icon: '🍎', color: '#ff9d5c' },
-  { id: 'water', label: 'Agua', icon: '💧', color: '#52b9e9' },
-  { id: 'clean', label: 'Limpieza', icon: '✨', color: '#9a87ed' },
-  { id: 'fun', label: 'Diversión', icon: '⚽', color: '#f3c64e' },
-  { id: 'friendship', label: 'Amistad', icon: '♥', color: '#f06f91' },
+  { id: 'food', label: 'Comida', icon: '🍎', color: '#f4cf4f' },
+  { id: 'water', label: 'Agua', icon: '💧', color: '#61b8e8' },
+  { id: 'clean', label: 'Limpieza', icon: '✨', color: '#45bf7f' },
+  { id: 'fun', label: 'Diversión', icon: '⚽', color: '#1f2128' },
+  { id: 'friendship', label: 'Amistad', icon: '♥', color: '#f18db3' },
 ];
 
 export const CARE_ACTIONS = [
@@ -197,6 +205,30 @@ export const PERSONALITY_REACTIONS = {
     neutral: 'reacciona de forma difícil de predecir',
     low: 'está inquieto y necesita atención paciente',
   },
+};
+
+export const FACE_INTERACTIONS = {
+  green: [
+    { expression: '◕‿◕', message: 'Te devuelve una mirada tranquila.', motion: 'soft', symbol: '●' },
+    { expression: '˘◡˘', message: 'Cierra los ojos y disfruta del mimo.', motion: 'nuzzle', symbol: '♥' },
+    { expression: '•ᴗ•', message: 'Inclina la cabeza con curiosidad.', motion: 'tilt', symbol: '?' },
+  ],
+  red: [
+    { expression: '>ᴗ<', message: '¡Se anima como si fuera un desafío!', motion: 'excited', symbol: '!' },
+    { expression: '•̀ᴗ•́', message: 'Te mira preparado para entrar en acción.', motion: 'charge', symbol: '⚡' },
+    { expression: '¬‿¬', message: 'Parece estar planeando una competición.', motion: 'tilt', symbol: '✦' },
+  ],
+  yellow: [
+    { expression: '˘ᴗ˘', message: 'Ducky responde con un cuac relajado.', motion: 'sway', symbol: '♪' },
+    { expression: '•ө•', message: 'Mira tu dedo como si fuera una moneda.', motion: 'tilt', symbol: '◆' },
+    { expression: 'ᵕᴗᵕ', message: 'Nada parece preocuparle ahora mismo.', motion: 'soft', symbol: '☀' },
+  ],
+  black: [
+    { expression: '✦_✦', message: 'Sus estrellas parpadean de repente.', motion: 'glitch', symbol: '✦' },
+    { expression: '⊙﹏⊙', message: 'Se sobresalta... y después actúa como si nada.', motion: 'startled', symbol: '?!' },
+    { expression: '×‿×', message: 'Su reacción es imposible de interpretar.', motion: 'wobble', symbol: '★' },
+    { expression: '◉‿◉', message: 'Esta vez parece encantado con tu atención.', motion: 'glitch', symbol: '♥' },
+  ],
 };
 
 export function getSpecies(id) {

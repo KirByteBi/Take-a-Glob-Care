@@ -2,6 +2,7 @@ import './styles.css';
 import {
   ASSETS,
   CARE_ACTIONS,
+  FACE_INTERACTIONS,
   NEEDS,
   PERSONALITY_REACTIONS,
   SPECIES,
@@ -32,6 +33,9 @@ let adoptionName = '';
 let actionLocked = false;
 let modal = null;
 let lastPetRewardAt = 0;
+let lastFaceRewardAt = 0;
+let faceReactionTimeout = null;
+const lastFaceReactionByGlob = new Map();
 
 const escapeHtml = (value) =>
   String(value)
@@ -142,17 +146,29 @@ function renderHome(glob) {
         <div class="room-shelf" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="room-rug" aria-hidden="true"></div>
         <div id="effect-layer" class="effect-layer" aria-hidden="true"></div>
-        <button
+        <div id="face-reaction" class="face-reaction face-reaction--${species.id}" aria-live="polite" hidden>
+          <strong class="face-expression"></strong>
+          <span class="face-message"></span>
+        </div>
+        <div
           id="glob-interaction"
           class="glob-stage mood-${mood.id}"
           data-action="pet-quick"
+          role="button"
+          tabindex="0"
           aria-label="Acariciar a ${escapeHtml(glob.name)}"
           style="--glob-color: ${species.color}"
         >
           <span class="glob-shadow"></span>
           <img src="${art}" alt="${species.name}, ${escapeHtml(glob.name)}" style="filter:${species.artFilter || 'none'}" draggable="false" />
-          <span class="pet-hint">Desliza para acariciar</span>
-        </button>
+          <button
+            class="face-hotspot face-hotspot--${species.id}"
+            data-action="face-touch"
+            aria-label="${species.faceLabel}"
+            style="--face-left:${species.faceZone.left};--face-top:${species.faceZone.top};--face-width:${species.faceZone.width};--face-height:${species.faceZone.height}"
+          ><span aria-hidden="true">${species.id === 'black' ? '✦' : '☝'}</span></button>
+          <span class="pet-hint">Desliza para acariciar · toca su cara</span>
+        </div>
         <div class="glob-nameplate">
           <span>${mood.icon}</span>
           <div><strong>${escapeHtml(glob.name)}</strong><small>${species.name} · Nv. ${glob.level}</small></div>
@@ -432,6 +448,69 @@ function createEffects(kind) {
   });
 }
 
+function reactToFace() {
+  const glob = getActiveGlob(state);
+  const species = getSpecies(glob.speciesId);
+  const reactions = FACE_INTERACTIONS[species.id] ?? FACE_INTERACTIONS.green;
+  const previousIndex = lastFaceReactionByGlob.get(glob.id) ?? -1;
+  let reactionIndex = Math.floor(Math.random() * reactions.length);
+  if (reactions.length > 1 && reactionIndex === previousIndex) {
+    reactionIndex = (reactionIndex + 1) % reactions.length;
+  }
+  lastFaceReactionByGlob.set(glob.id, reactionIndex);
+  const reaction = reactions[reactionIndex];
+  const bubble = document.querySelector('#face-reaction');
+  const stage = document.querySelector('#glob-interaction');
+  const layer = document.querySelector('#effect-layer');
+  if (!bubble || !stage) return;
+
+  clearTimeout(faceReactionTimeout);
+  stage.classList.remove(
+    'face-motion-soft',
+    'face-motion-nuzzle',
+    'face-motion-tilt',
+    'face-motion-excited',
+    'face-motion-charge',
+    'face-motion-sway',
+    'face-motion-glitch',
+    'face-motion-startled',
+    'face-motion-wobble',
+  );
+  stage.classList.add(`face-motion-${reaction.motion}`);
+  bubble.querySelector('.face-expression').textContent = reaction.expression;
+  bubble.querySelector('.face-message').textContent = reaction.message;
+  bubble.hidden = false;
+  requestAnimationFrame(() => bubble.classList.add('is-visible'));
+
+  if (layer) {
+    Array.from({ length: species.id === 'black' ? 5 : 3 }, (_, index) => {
+      const particle = document.createElement('span');
+      particle.className = `effect-particle face-symbol face-symbol--${species.id}`;
+      particle.textContent = reaction.symbol;
+      particle.style.setProperty('--x', `${36 + Math.random() * 30}%`);
+      particle.style.setProperty('--delay', `${index * 75}ms`);
+      layer.append(particle);
+      setTimeout(() => particle.remove(), 1400);
+      return particle;
+    });
+  }
+
+  const now = Date.now();
+  if (now - lastFaceRewardAt >= 8_000) {
+    lastFaceRewardAt = now;
+    changeNeeds(glob, { friendship: 0.8, fun: 0.5 });
+    saveState(state);
+  }
+
+  faceReactionTimeout = setTimeout(() => {
+    bubble.classList.remove('is-visible');
+    stage.classList.remove(`face-motion-${reaction.motion}`);
+    setTimeout(() => {
+      bubble.hidden = true;
+    }, 180);
+  }, 2700);
+}
+
 function performCare(actionId) {
   if (actionLocked) return;
   const glob = getActiveGlob(state);
@@ -477,7 +556,14 @@ function setupPetting() {
   let travelled = 0;
   let previous = null;
 
+  target.addEventListener('keydown', (event) => {
+    if (event.target !== target || !['Enter', ' '].includes(event.key)) return;
+    event.preventDefault();
+    rewardPetting();
+  });
+
   target.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.face-hotspot')) return;
     active = true;
     travelled = 0;
     previous = { x: event.clientX, y: event.clientY };
@@ -649,6 +735,7 @@ app.addEventListener('click', (event) => {
   }
 
   if (action === 'go-home') navigate('home');
+  if (action === 'face-touch') reactToFace();
   if (action === 'pet-quick' && event.detail === 0) rewardPetting();
   if (action === 'confirm-reset') {
     modal = { type: 'reset' };
