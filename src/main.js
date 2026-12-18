@@ -244,10 +244,6 @@ function renderHome(glob) {
         <div class="item-shelf inventory-shelf" role="tabpanel">
           ${renderInventoryShelf(selectedItemCategory)}
         </div>
-        <button class="care-action care-action--pet" data-care="pet">
-          <span class="action-icon">♥</span>
-          <span><strong>Mimos</strong><small>Sube la amistad</small></span>
-        </button>
         <div class="xp-summary">
           <div><span>Experiencia</span><strong>${glob.xp.total} XP</strong></div>
           <div class="mini-progress"><span style="width:${(glob.xp.total % 60) / 0.6}%"></span></div>
@@ -262,7 +258,7 @@ function renderNeed(glob, need) {
   const value = rounded(glob.needs[need.id]);
   const status = value >= 70 ? 'Bien' : value >= 40 ? 'Atención' : 'Bajo';
   return `
-    <div class="need-row">
+    <div class="need-row" data-need-id="${need.id}">
       <span class="need-icon" style="--need-color:${need.color}">${need.icon}</span>
       <div class="need-content">
         <div><span>${need.label}</span><small>${status}</small></div>
@@ -844,7 +840,7 @@ function moveItemDrag(event) {
   const overGlob = globRect && pointInsideRect(event.clientX, event.clientY, globRect);
   document.querySelector('#glob-interaction')?.classList.toggle('is-drop-target', Boolean(overGlob));
 
-  if (dragSession.item.category === 'clean' && overGlob) {
+  if (dragSession.item.interaction?.type === 'scrub' && overGlob) {
     dragSession.scrubDistance += distance;
     dragSession.bubbleDistance += distance;
     if (dragSession.bubbleDistance >= 32) {
@@ -875,7 +871,7 @@ function finishItemDrag(event) {
     return;
   }
 
-  if (session.item.category === 'play') {
+  if (['throw', 'place-in-room'].includes(session.item.interaction?.type)) {
     playWithItem(session.item, {
       x: event.clientX,
       y: event.clientY,
@@ -885,12 +881,12 @@ function finishItemDrag(event) {
     return;
   }
 
-  if (session.item.category === 'clean') {
-    const requiresScrub = session.item.id === 'soft-sponge' || session.item.id === 'care-brush';
-    if (overGlob && (!requiresScrub || session.scrubDistance >= 75)) {
+  if (session.item.interaction?.type === 'scrub') {
+    const requiredDistance = session.item.interaction.minDistance ?? 75;
+    if (overGlob && session.scrubDistance >= requiredDistance) {
       useCareItem(session.item);
     } else {
-      showToast(requiresScrub ? `Frota ${session.item.name} suavemente sobre el Glob.` : `Acerca ${session.item.name} al cuerpo del Glob.`, '○');
+      showToast(`Frota ${session.item.name} suavemente sobre el Glob.`, '○');
     }
     return;
   }
@@ -908,7 +904,7 @@ function consumeInventoryItem(item) {
 }
 
 function useCareItem(item) {
-  if (actionLocked || !item || item.category === 'play') return;
+  if (actionLocked || !item || item.activity) return;
   const glob = getActiveGlob(state);
   if ((state.inventory[item.id] ?? 0) <= 0 || !consumeInventoryItem(item)) {
     showToast(`${item.name} ya no está en tu mochila.`, '!');
@@ -928,17 +924,41 @@ function useCareItem(item) {
   }, 850);
 }
 
-function rewardPetting() {
+function updateNeedRow(glob, needId) {
+  const row = document.querySelector(`[data-need-id="${needId}"]`);
+  if (!row) return;
+  const value = rounded(glob.needs[needId]);
+  const status = value >= 70 ? 'Bien' : value >= 40 ? 'Atención' : 'Bajo';
+  const bar = row.querySelector('.need-track');
+  const fill = row.querySelector('.need-track > span');
+  const label = row.querySelector('.need-content small');
+  const number = row.querySelector(':scope > strong');
+  if (bar) bar.setAttribute('aria-valuenow', String(value));
+  if (fill) fill.style.width = `${value}%`;
+  if (label) label.textContent = status;
+  if (number) number.textContent = String(value);
+}
+
+function rewardPetting({ announce = true, intensity = 1 } = {}) {
   const now = Date.now();
-  if (now - lastPetRewardAt < 900) return;
+  if (now - lastPetRewardAt < 700) return false;
   lastPetRewardAt = now;
   const glob = getActiveGlob(state);
-  changeNeeds(glob, { friendship: 3, fun: 1 });
+  changeNeeds(glob, { friendship: 2.2 * intensity, fun: 0.8 * intensity });
   state.stats.totalCareActions += 1;
   saveState(state);
   createEffects('pet');
-  showToast(`${glob.name} disfruta de tus mimos.`, '♥');
-  setTimeout(render, 700);
+  updateNeedRow(glob, 'friendship');
+  updateNeedRow(glob, 'fun');
+
+  const target = document.querySelector('#glob-interaction');
+  if (target && Math.random() < 0.48) {
+    target.classList.remove('is-shaking');
+    requestAnimationFrame(() => target.classList.add('is-shaking'));
+    setTimeout(() => target.classList.remove('is-shaking'), 460);
+  }
+  if (announce) showToast(`${glob.name} disfruta de tus mimos.`, '♥');
+  return true;
 }
 
 function setupPetting() {
@@ -947,6 +967,18 @@ function setupPetting() {
   let active = false;
   let travelled = 0;
   let previous = null;
+  let pointerId = null;
+  let holdStarted = false;
+  let holdTimer = null;
+  let holdInterval = null;
+
+  const clearHold = () => {
+    clearTimeout(holdTimer);
+    clearInterval(holdInterval);
+    holdTimer = null;
+    holdInterval = null;
+    target.classList.remove('is-cuddled');
+  };
 
   target.addEventListener('keydown', (event) => {
     if (event.target !== target || !['Enter', ' '].includes(event.key)) return;
@@ -955,37 +987,104 @@ function setupPetting() {
   });
 
   target.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('.face-hotspot')) return;
+    if (event.target.closest('.face-hotspot') || active) return;
     active = true;
+    holdStarted = false;
     travelled = 0;
+    pointerId = event.pointerId;
     previous = { x: event.clientX, y: event.clientY };
     target.setPointerCapture?.(event.pointerId);
     target.classList.add('is-petting');
+
+    holdTimer = setTimeout(() => {
+      if (!active) return;
+      holdStarted = true;
+      target.classList.add('is-cuddled');
+      rewardPetting({ announce: true, intensity: 0.8 });
+      holdInterval = setInterval(() => {
+        if (active) rewardPetting({ announce: false, intensity: 0.55 });
+      }, 1150);
+    }, 430);
   });
 
   target.addEventListener('pointermove', (event) => {
-    if (!active || !previous) return;
+    if (!active || event.pointerId !== pointerId || !previous) return;
+    const rect = target.getBoundingClientRect();
+    const overTarget = pointInsideRect(event.clientX, event.clientY, rect);
+    if (!overTarget) return;
     const distance = Math.hypot(event.clientX - previous.x, event.clientY - previous.y);
     travelled += distance;
     previous = { x: event.clientX, y: event.clientY };
-    if (travelled > 45) {
+
+    if (travelled >= 38) {
       createEffects('pet');
-      travelled = -30;
+      target.classList.add('is-stroked');
+      setTimeout(() => target.classList.remove('is-stroked'), 280);
+    }
+    if (travelled >= 95) {
+      rewardPetting({ announce: !holdStarted, intensity: 1 });
+      travelled = 0;
     }
   });
 
-  const finish = () => {
-    if (!active) return;
+  const finish = (event, cancelled = false) => {
+    if (!active || (event?.pointerId != null && event.pointerId !== pointerId)) return;
+    const wasHolding = holdStarted;
+    const remainingTravel = travelled;
     active = false;
-    target.classList.remove('is-petting');
-    if (travelled > 12 || travelled < 0) rewardPetting();
+    holdStarted = false;
+    clearHold();
+    target.classList.remove('is-petting', 'is-stroked');
+    if (pointerId != null && target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
+    pointerId = null;
+    previous = null;
+    if (!cancelled && !wasHolding) rewardPetting({ announce: true, intensity: remainingTravel > 20 ? 1 : 0.65 });
   };
-  target.addEventListener('pointerup', finish);
-  target.addEventListener('pointercancel', finish);
+
+  target.addEventListener('pointerup', (event) => finish(event));
+  target.addEventListener('pointercancel', (event) => finish(event, true));
+}
+
+function getToyMotionType(item) {
+  if (item.category === 'rope' || item.activity === 'jump' || item.id.includes('rope')) return 'rope';
+  if (item.category === 'frisbee' || item.id.includes('frisbee')) return 'frisbee';
+  return 'ball';
+}
+
+function animateThrownToy(element, motionType, start, target, velocity) {
+  const speed = Math.hypot(velocity.x, velocity.y);
+  const duration = Math.max(620, 1050 - speed * 170);
+  const deltaX = target.x - start.x;
+  const peakY = Math.max(55, Math.min(start.y, target.y) - (motionType === 'frisbee' ? 52 : 105 + speed * 18));
+
+  if (motionType === 'frisbee') {
+    element.animate([
+      { left: `${start.x}px`, top: `${start.y}px`, transform: 'translate(-50%,-50%) rotate(0deg) scale(.86)', offset: 0 },
+      { left: `${start.x + deltaX * .38}px`, top: `${peakY}px`, transform: 'translate(-50%,-50%) rotate(190deg) scale(1.08,.9)', offset: .38 },
+      { left: `${start.x + deltaX * .78}px`, top: `${target.y - 12}px`, transform: 'translate(-50%,-50%) rotate(430deg) scale(1,.84)', offset: .78 },
+      { left: `${target.x}px`, top: `${target.y}px`, transform: 'translate(-50%,-50%) rotate(560deg) scale(.96,.9)', offset: 1 },
+    ], { duration, easing: 'cubic-bezier(.18,.72,.25,1)', fill: 'forwards' });
+    setTimeout(() => element.classList.add('is-hovering'), duration - 80);
+  } else {
+    element.animate([
+      { left: `${start.x}px`, top: `${start.y}px`, transform: 'translate(-50%,-50%) rotate(0deg) scale(.82)', offset: 0 },
+      { left: `${start.x + deltaX * .48}px`, top: `${peakY}px`, transform: 'translate(-50%,-50%) rotate(310deg) scale(1.04)', offset: .46 },
+      { left: `${target.x}px`, top: `${target.y}px`, transform: 'translate(-50%,-50%) rotate(650deg) scale(.96,1.04)', offset: .74 },
+      { left: `${target.x - Math.sign(deltaX || 1) * 14}px`, top: `${target.y - 30}px`, transform: 'translate(-50%,-50%) rotate(735deg) scale(.98)', offset: .84 },
+      { left: `${target.x + Math.sign(deltaX || 1) * 10}px`, top: `${target.y}px`, transform: 'translate(-50%,-50%) rotate(800deg) scale(1)', offset: .93 },
+      { left: `${target.x}px`, top: `${target.y}px`, transform: 'translate(-50%,-50%) rotate(840deg) scale(1)', offset: 1 },
+    ], { duration: duration + 260, easing: 'cubic-bezier(.2,.65,.3,1)', fill: 'forwards' });
+    setTimeout(() => element.classList.add('is-landed'), duration + 190);
+  }
+
+  element.style.left = `${target.x}px`;
+  element.style.top = `${target.y}px`;
 }
 
 function playWithItem(item, throwGesture = null) {
-  if (actionLocked || !item || item.category !== 'play') return;
+  const motionType = getToyMotionType(item);
+  const isToy = ['play', 'ball', 'frisbee', 'rope'].includes(item?.category);
+  if (actionLocked || !item || !isToy) return;
   const glob = getActiveGlob(state);
   if ((state.inventory[item.id] ?? 0) <= 0) {
     showToast(`${item.name} no está en tu mochila.`, '!');
@@ -1016,29 +1115,29 @@ function playWithItem(item, throwGesture = null) {
   const playObject = document.createElement('img');
   playObject.src = item.art;
   playObject.alt = '';
-  playObject.className = `play-object play-object--${item.activity}`;
+  playObject.className = `play-object play-object--${motionType}`;
   room.append(playObject);
 
-  if (item.activity === 'jump') {
+  if (motionType === 'rope') {
     requestAnimationFrame(() => playObject.classList.add('is-active'));
     setTimeout(() => stage.classList.add('is-jumping'), 250);
   } else {
     const roomRect = room.getBoundingClientRect();
     const startX = Math.max(35, Math.min(roomRect.width - 35, (throwGesture?.x ?? roomRect.left + roomRect.width / 2) - roomRect.left));
     const startY = Math.max(70, Math.min(roomRect.height - 70, (throwGesture?.y ?? roomRect.top + roomRect.height * 0.72) - roomRect.top));
-    const targetX = Math.max(55, Math.min(roomRect.width - 55, startX + (throwGesture?.velocityX ?? 0) * 180));
-    const targetY = Math.max(roomRect.height * 0.22, Math.min(roomRect.height * 0.68, startY + (throwGesture?.velocityY ?? -0.8) * 150));
+    const velocity = {
+      x: throwGesture?.velocityX ?? 0,
+      y: throwGesture?.velocityY ?? -0.8,
+    };
+    const distanceScale = motionType === 'frisbee' ? 245 : 190;
+    const targetX = Math.max(55, Math.min(roomRect.width - 55, startX + velocity.x * distanceScale));
+    const targetY = Math.max(roomRect.height * 0.24, Math.min(roomRect.height * 0.68, startY + velocity.y * (motionType === 'frisbee' ? 115 : 145)));
     playObject.style.left = `${startX}px`;
     playObject.style.top = `${startY}px`;
     playObject.style.bottom = 'auto';
-    playObject.style.setProperty('--throw-rotation', `${360 + Math.round(Math.hypot(throwGesture?.velocityX ?? 0, throwGesture?.velocityY ?? 0) * 180)}deg`);
     stage.style.setProperty('--chase-x', `${Math.max(-roomRect.width * .34, Math.min(roomRect.width * .34, targetX - roomRect.width / 2))}px`);
-    requestAnimationFrame(() => {
-      playObject.classList.add('is-thrown');
-      playObject.style.left = `${targetX}px`;
-      playObject.style.top = `${targetY}px`;
-    });
-    setTimeout(() => stage.classList.add('is-fetching', 'is-chasing'), 420);
+    requestAnimationFrame(() => animateThrownToy(playObject, motionType, { x: startX, y: startY }, { x: targetX, y: targetY }, velocity));
+    setTimeout(() => stage.classList.add('is-fetching', 'is-chasing'), motionType === 'frisbee' ? 300 : 430);
   }
 
   setTimeout(() => {
@@ -1146,12 +1245,6 @@ app.addEventListener('click', (event) => {
     saveState(state);
     render();
     showToast(`Has vendido ${item.name} por ${sellPrice} PyCoins.`, '◇');
-    return;
-  }
-
-  const careButton = event.target.closest('[data-care]');
-  if (careButton) {
-    if (careButton.dataset.care === 'pet') rewardPetting();
     return;
   }
 

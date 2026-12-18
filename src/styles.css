@@ -882,3 +882,104 @@ body.is-dragging-item {
   .destination-card { grid-template-columns: 24px 1fr 25px; }
   .destination-illustration { display: none; }
 }
+
+
+/* Movimiento físico de Globs y juguetes */
+.glob-stage.is-fetching img {
+  animation: glob-run-body 220ms ease-in-out 8 alternate;
+}
+
+.glob-stage.is-chasing {
+  animation: glob-run-path 2.1s cubic-bezier(.3,.05,.25,1);
+}
+
+.glob-stage.is-chasing .glob-shadow {
+  animation: running-shadow 220ms ease-in-out 8 alternate;
+}
+
+.glob-stage.is-cuddled img {
+  animation: glob-cuddle 720ms ease-in-out infinite alternate;
+}
+
+.glob-stage.is-stroked img {
+  animation: glob-stroke 280ms ease-out;
+}
+
+.glob-stage.is-shaking img {
+  animation: glob-shake 430ms ease-in-out;
+}
+
+.play-object--ball.is-landed {
+  animation: ball-roll-rest 520ms ease-out;
+}
+
+.play-object--frisbee.is-hovering {
+  animation: frisbee-wobble 420ms ease-in-out infinite alternate;
+}
+
+.play-object--rope.is-active,
+.play-object--jump.is-active {
+  animation: rope-orbit 650ms linear 3;
+}
+
+@keyframes glob-run-path {
+  0% { transform: translateX(-50%) translateY(0); }
+  8% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .12)) translateY(-5px); }
+  16% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .24)) translateY(1px); }
+  24% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .38)) translateY(-6px); }
+  34% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .56)) translateY(0); }
+  44% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .76)) translateY(-5px); }
+  54%, 66% { transform: translateX(calc(-50% + var(--chase-x, 0px))) translateY(0); }
+  74% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .78)) translateY(-5px); }
+  82% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .52)) translateY(1px); }
+  91% { transform: translateX(calc(-50% + var(--chase-x, 0px) * .24)) translateY(-4px); }
+  100% { transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes glob-run-body {
+  from { transform: translateX(-50%) translateY(0) rotate(-1.5deg) scale(1.03,.96); }
+  to { transform: translateX(-50%) translateY(-8px) rotate(1.5deg) scale(.97,1.04); }
+}
+
+@keyframes running-shadow {
+  from { transform: translateX(-50%) scale(1); opacity: .72; }
+  to { transform: translateX(-50%) scale(.78); opacity: .42; }
+}
+
+@keyframes glob-cuddle {
+  from { transform: translateX(-50%) rotate(-1.2deg) scale(1.015,.99); }
+  to { transform: translateX(-50%) rotate(1.2deg) scale(.99,1.018); }
+}
+
+@keyframes glob-stroke {
+  0%,100% { transform: translateX(-50%); }
+  45% { transform: translateX(-50%) rotate(2.3deg) scale(1.025,.975); }
+}
+
+@keyframes glob-shake {
+  0%,100% { transform: translateX(-50%) rotate(0); }
+  15% { transform: translateX(-53%) rotate(-4deg) scale(1.02,.98); }
+  30% { transform: translateX(-47%) rotate(4deg); }
+  45% { transform: translateX(-52%) rotate(-3deg) scale(.98,1.02); }
+  60% { transform: translateX(-48%) rotate(3deg); }
+  78% { transform: translateX(-51%) rotate(-1.5deg); }
+}
+
+@keyframes ball-roll-rest {
+  0% { transform: translate(-50%,-50%) rotate(0deg); }
+  65% { transform: translate(calc(-50% + 20px),-50%) rotate(140deg); }
+  100% { transform: translate(calc(-50% + 15px),-50%) rotate(125deg); }
+}
+
+@keyframes frisbee-wobble {
+  from { transform: translate(-50%,-50%) rotate(558deg) scale(.96,.88); }
+  to { transform: translate(-50%,-50%) rotate(562deg) scale(.98,.94); }
+}
+
+@keyframes rope-orbit {
+  0% { transform: translateX(-50%) scale(1) rotateX(0deg) rotate(-2deg); }
+  25% { transform: translateX(-50%) scale(.84,1.05) rotateX(90deg) rotate(2deg); }
+  50% { transform: translateX(-50%) scale(1) rotateX(180deg) rotate(-2deg); }
+  75% { transform: translateX(-50%) scale(.84,1.05) rotateX(270deg) rotate(2deg); }
+  100% { transform: translateX(-50%) scale(1) rotateX(360deg) rotate(-2deg); }
+}
