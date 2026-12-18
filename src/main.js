@@ -8,6 +8,7 @@ import {
   PERSONALITY_REACTIONS,
   SPECIES,
   getSpecies,
+  isConsumableItem,
 } from './game-data.js';
 import {
   addExperience,
@@ -31,6 +32,44 @@ import {
   setActiveGlob,
 } from './game-state.js';
 
+const BUILD_ID = __BUILD_ID__;
+const UPDATE_ATTEMPT_PREFIX = 'take-a-glob-care:update-attempt:';
+
+async function checkForPublishedUpdate() {
+  if (['localhost', '127.0.0.1'].includes(window.location.hostname)) return;
+
+  try {
+    const versionUrl = new URL('./version.json', document.baseURI);
+    versionUrl.searchParams.set('cache-bust', Date.now().toString());
+    const response = await fetch(versionUrl, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache' },
+    });
+    if (!response.ok) return;
+
+    const published = await response.json();
+    if (!published.buildId || published.buildId === BUILD_ID) {
+      sessionStorage.removeItem(`${UPDATE_ATTEMPT_PREFIX}${published.buildId}`);
+      return;
+    }
+
+    const attemptKey = `${UPDATE_ATTEMPT_PREFIX}${published.buildId}`;
+    const attempts = Number(sessionStorage.getItem(attemptKey) ?? 0);
+    if (attempts >= 3) return;
+    sessionStorage.setItem(attemptKey, String(attempts + 1));
+
+    const freshUrl = new URL(window.location.href);
+    freshUrl.searchParams.set('version', published.buildId);
+    freshUrl.searchParams.set('refresh', Date.now().toString());
+    window.location.replace(freshUrl);
+  } catch (error) {
+    console.warn('No se pudo comprobar si existe una versión nueva.', error);
+  }
+}
+
+void checkForPublishedUpdate();
+setInterval(checkForPublishedUpdate, 60_000);
+
 const app = document.querySelector('#app');
 const toastRegion = document.querySelector('#toast-region');
 let state = loadState();
@@ -43,6 +82,7 @@ let modal = null;
 let lastPetRewardAt = 0;
 let lastFaceRewardAt = 0;
 let faceReactionTimeout = null;
+let dragSession = null;
 const lastFaceReactionByGlob = new Map();
 
 const escapeHtml = (value) =>
@@ -69,6 +109,10 @@ function render() {
       ${renderHeader(activeGlob)}
       <main class="main-content" id="main-content">
         ${view === 'home' ? renderHome(activeGlob) : ''}
+        ${view === 'shopping' ? renderShoppingHub() : ''}
+        ${view === 'shop' ? renderShop() : ''}
+        ${view === 'secondhand' ? renderSecondHandShop() : ''}
+        ${view === 'interior' ? renderInteriorShop() : ''}
         ${view === 'adoption' ? renderAdoptionCenter() : ''}
         ${view === 'profile' ? renderProfile(activeGlob) : ''}
       </main>
@@ -108,7 +152,7 @@ function renderCurrency(id, label, active) {
 function renderNavigation() {
   const navItems = [
     ['home', '⌂', 'Hogar'],
-    ['adoption', '♡', 'Adoptar'],
+    ['shopping', '▣', 'Compras'],
     ['contests', '♕', 'Concursos'],
     ['profile', '●', 'Mi Glob'],
   ];
@@ -185,7 +229,7 @@ function renderHome(glob) {
 
       <aside class="actions-card card">
         <div class="section-heading">
-          <div><span class="eyebrow">Tiempo juntos</span><h2>¿Qué hacemos?</h2></div>
+          <div><span class="eyebrow">Arrastra hasta la habitación</span><h2>Tu mochila</h2></div>
         </div>
         <div class="item-category-tabs" role="tablist" aria-label="Tipos de objetos">
           ${ITEM_CATEGORIES.map((category) => `
@@ -197,8 +241,8 @@ function renderHome(glob) {
             ><span>${category.icon}</span>${category.label}</button>
           `).join('')}
         </div>
-        <div class="item-shelf" role="tabpanel">
-          ${ITEM_CATALOG.filter((item) => item.category === selectedItemCategory).map(renderItemCard).join('')}
+        <div class="item-shelf inventory-shelf" role="tabpanel">
+          ${renderInventoryShelf(selectedItemCategory)}
         </div>
         <button class="care-action care-action--pet" data-care="pet">
           <span class="action-icon">♥</span>
@@ -231,15 +275,119 @@ function renderNeed(glob, need) {
   `;
 }
 
-function renderItemCard(item) {
+function renderInventoryShelf(categoryId) {
+  const items = ITEM_CATALOG.filter((item) => item.category === categoryId && (state.inventory[item.id] ?? 0) > 0);
+  if (!items.length) {
+    return `<div class="empty-inventory"><span>□</span><p>No tienes objetos de esta categoría.</p><button data-view="shop">Ir a la tienda</button></div>`;
+  }
+
+  return items.map((item) => {
+    const quantity = state.inventory[item.id] ?? 0;
+    const amountLabel = isConsumableItem(item) ? `×${quantity}` : '∞';
+    return `
+      <button class="item-card inventory-item" data-drag-item="${item.id}" title="Arrastra ${escapeHtml(item.name)} hasta la habitación">
+        <span class="item-art"><img src="${item.art}" alt="" draggable="false" /></span>
+        <span class="item-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.description)}</small></span>
+        <span class="inventory-amount">${amountLabel}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderShopItem(item) {
+  const quantity = state.inventory[item.id] ?? 0;
+  const durableOwned = !isConsumableItem(item) && quantity > 0;
   return `
-    <button class="item-card" data-item-id="${item.id}" title="${escapeHtml(item.description)}">
-      <span class="item-art"><img src="${item.art}" alt="" /></span>
-      <span class="item-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.description)}</small></span>
-      <span class="item-cost ${item.cost === 0 ? 'is-free' : ''}">
-        ${item.cost === 0 ? 'Gratis' : `<img src="${ASSETS.currencies.pycoins}" alt="" />${item.cost}`}
-      </span>
-    </button>
+    <article class="shop-item card">
+      <div class="shop-item-art"><img src="${item.art}" alt="${escapeHtml(item.name)}" /></div>
+      <div class="shop-item-copy">
+        <span class="shop-category">${ITEM_CATEGORIES.find((category) => category.id === item.category)?.label ?? ''}</span>
+        <h3>${escapeHtml(item.name)}</h3>
+        <p>${escapeHtml(item.description)}</p>
+        <div class="shop-item-footer">
+          <span class="owned-count">${durableOwned ? 'En tu mochila' : `Tienes ${quantity}`}</span>
+          <button class="primary-button" data-buy-item="${item.id}" ${durableOwned ? 'disabled' : ''}>
+            ${durableOwned ? 'Comprado' : item.cost === 0 ? 'Conseguir' : `<img src="${ASSETS.currencies.pycoins}" alt="" /> ${item.cost}`}
+          </button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderShoppingHub() {
+  const destinations = [
+    { view: 'shop', className: 'supermarket', number: '01', title: 'Supermercado', description: 'Comida, bebidas, limpieza, pelotas y objetos de entrenamiento.', status: 'Abierto' },
+    { view: 'secondhand', className: 'secondhand', number: '02', title: 'Segunda mano', description: 'Vende los objetos que ya no necesites y recupera PyCoins.', status: 'Abierto' },
+    { view: 'interior', className: 'interior', number: '03', title: 'Interiorismo', description: 'Muebles, colores y decoración para convertir la habitación en vuestro hogar.', status: 'Próxima apertura' },
+    { view: 'adoption', className: 'breeder', number: '04', title: 'Criadero', description: 'Conoce nuevos Globs y adopta evoluciones que hayas desbloqueado.', status: 'Abierto' },
+  ];
+
+  return `
+    <section class="page-stack shopping-page">
+      <div class="page-hero shopping-hero">
+        <div><span class="eyebrow">Distrito comercial</span><h1>Compras</h1><p>Elige un establecimiento. Todo lo que compres en el supermercado aparecerá directamente en la mochila de casa.</p></div>
+        <div class="shopping-sign" aria-hidden="true"><span>G</span><i></i><i></i><i></i></div>
+      </div>
+      <div class="shopping-destinations">
+        ${destinations.map((destination) => `
+          <button class="destination-card destination-card--${destination.className}" data-view="${destination.view}">
+            <span class="destination-number">${destination.number}</span>
+            <span class="destination-illustration" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="destination-copy"><small>${destination.status}</small><strong>${destination.title}</strong><span>${destination.description}</span></span>
+            <b aria-hidden="true">→</b>
+          </button>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderSecondHandShop() {
+  const ownedItems = ITEM_CATALOG.filter((item) => item.cost > 0 && (state.inventory[item.id] ?? 0) > 0);
+  return `
+    <section class="page-stack secondhand-page">
+      <div class="page-hero secondhand-hero"><div><span class="eyebrow">Tienda de segunda mano</span><h1>Lo que ya no usas puede servir a otro.</h1><p>Vendemos una unidad cada vez. Los objetos se valoran en la mitad de su precio original.</p></div></div>
+      <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
+      <div class="secondhand-grid">
+        ${ownedItems.length ? ownedItems.map((item) => {
+          const quantity = state.inventory[item.id];
+          const sellPrice = Math.max(1, Math.floor(item.cost / 2));
+          return `<article class="secondhand-item card"><img src="${item.art}" alt="${escapeHtml(item.name)}" /><div><h3>${escapeHtml(item.name)}</h3><p>${isConsumableItem(item) ? `Cantidad: ${quantity}` : 'Objeto duradero'}</p></div><button class="secondary-button" data-sell-item="${item.id}">Vender por ${sellPrice}</button></article>`;
+        }).join('') : '<div class="empty-shop card"><span>□</span><h2>No tienes objetos para vender</h2><p>Compra suministros en el supermercado o conserva los que ya posees.</p></div>'}
+      </div>
+    </section>
+  `;
+}
+
+function renderInteriorShop() {
+  return `
+    <section class="page-stack interior-page">
+      <div class="page-hero interior-hero"><div><span class="eyebrow">Tienda de interiorismo</span><h1>Un hogar con vuestra personalidad.</h1><p>Aquí podrás comprar muebles, paredes, suelos y decoración para la habitación.</p></div><div class="interior-sample" aria-hidden="true"><span></span><i></i><b></b></div></div>
+      <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
+      <div class="coming-soon-card card"><span>03</span><h2>Próxima apertura</h2><p>El catálogo de interiorismo llegará cuando definamos juntos los muebles y estilos del mundo de los Globs.</p></div>
+    </section>
+  `;
+}
+
+function renderShop() {
+  return `
+    <section class="page-stack shop-page">
+      <div class="page-hero shop-hero">
+        <div><span class="eyebrow">Supermercado</span><h1>Todo para cuidar y jugar.</h1><p>Lo que compres aparecerá inmediatamente en tu mochila de casa. Allí podrás cogerlo y arrastrarlo hasta tu Glob.</p></div>
+        <div class="shop-hero-shapes" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+      <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
+      <div class="shop-toolbar card">
+        <div><span class="eyebrow">Catálogo</span><h2>¿Qué necesitas?</h2></div>
+        <div class="item-category-tabs" role="tablist">
+          ${ITEM_CATEGORIES.map((category) => `<button class="item-category ${selectedItemCategory === category.id ? 'is-active' : ''}" data-item-category="${category.id}" role="tab" aria-selected="${selectedItemCategory === category.id}"><span>${category.icon}</span>${category.label}</button>`).join('')}
+        </div>
+      </div>
+      <div class="shop-grid">
+        ${ITEM_CATALOG.filter((item) => item.category === selectedItemCategory).map(renderShopItem).join('')}
+      </div>
+    </section>
   `;
 }
 
@@ -304,17 +452,15 @@ function renderAdoptionCenter() {
     .filter(({ speciesId, evolutionIndex }) => getSpecies(speciesId).forms[evolutionIndex]);
   return `
     <section class="page-stack adoption-page">
-      <div class="page-hero adoption-hero">
+      <div class="page-hero adoption-hero breeder-hero">
         <div>
-          <span class="eyebrow">Centro de adopción</span>
+          <span class="eyebrow">Criadero de Globs</span>
           <h1>La familia puede crecer.</h1>
-          <p>Bombot cuida de estos Globs mientras esperan un hogar. Las nuevas adopciones se realizan con PyCoins.</p>
+          <p>Conoce a los Globs que buscan un hogar y adopta evoluciones que hayas desbloqueado al conservar una forma anterior.</p>
         </div>
-        <div class="hero-bombot">
-          <img src="${ASSETS.bombot}" alt="Bombot" />
-          <p>“Elegir bien importa más que elegir rápido.”</p>
-        </div>
+        <div class="breeder-mark" aria-hidden="true"><span>♡</span><i></i><i></i></div>
       </div>
+      <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
       <div class="family-strip card">
         <div><span class="eyebrow">Tu familia</span><strong>${state.globs.length} ${state.globs.length === 1 ? 'Glob' : 'Globs'}</strong></div>
         <div class="family-members">
@@ -359,6 +505,25 @@ function renderAdoptionCard(species) {
             ? '<button class="secondary-button" disabled>Ya adoptado</button>'
             : `<button class="primary-button ${affordable ? '' : 'is-muted'}" data-open-adoption="${species.id}"><img src="${ASSETS.currencies.pycoins}" alt="" /> ${species.adoptionCost} PyCoins</button>`
         }
+      </div>
+    </article>
+  `;
+}
+
+function renderEvolutionOffer(speciesId, evolutionIndex) {
+  const species = getSpecies(speciesId);
+  const owned = state.globs.some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex);
+  const price = getEvolutionPrice(speciesId, evolutionIndex);
+  return `
+    <article class="adoption-card evolution-offer ${owned ? 'is-owned' : ''}" style="--species-color:${species.color};--species-ink:${species.ink}">
+      <div class="adoption-art"><span>Forma ${evolutionIndex + 1}</span><img src="${species.forms[evolutionIndex]}" alt="Evolución ${evolutionIndex} de ${species.name}" /></div>
+      <div class="adoption-card-copy">
+        <div><h2>${species.name} EVO${evolutionIndex}</h2></div>
+        <p>Una forma evolucionada con mayor aprendizaje y un desarrollo superior de su rasgo ${species.trait.toLowerCase()}.</p>
+        <div class="trait-list"><span>+${Math.round(evolutionIndex * (species.evolutionGrowth?.learning ?? .12) * 100)}% aprendizaje</span><span>${species.evolutionGrowth?.trait ?? species.trait}</span></div>
+        ${owned
+          ? '<button class="secondary-button" disabled>Ya forma parte de tu familia</button>'
+          : `<button class="primary-button" data-open-evolution-adoption="${speciesId}" data-evolution-index="${evolutionIndex}"><img src="${ASSETS.currencies.pycoins}" alt="" /> ${price} PyCoins</button>`}
       </div>
     </article>
   `;
@@ -454,6 +619,22 @@ function renderModal() {
           <span class="eyebrow">Nueva adopción</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>${species.name} se unirá a tu familia por ${species.adoptionCost} PyCoins.</p>
           <input id="modal-glob-name" maxlength="18" autocomplete="off" placeholder="Nombre de tu Glob" value="" />
           <button class="primary-button full-button" data-action="confirm-adoption" data-species-id="${species.id}"><img src="${ASSETS.currencies.pycoins}" alt="" /> Confirmar por ${species.adoptionCost}</button>
+        </section>
+      </div>
+    `;
+  }
+
+  if (modal.type === 'evolution-adopt') {
+    const species = getSpecies(modal.speciesId);
+    const price = getEvolutionPrice(modal.speciesId, modal.evolutionIndex);
+    return `
+      <div class="modal-backdrop" data-action="close-modal">
+        <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
+          <button class="modal-close" data-action="close-modal" aria-label="Cerrar">×</button>
+          <div class="modal-art" style="--species-color:${species.color}"><img src="${species.forms[modal.evolutionIndex]}" alt="Forma evolucionada de ${species.name}" /></div>
+          <span class="eyebrow">Evolución independiente</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>Esta forma evolucionada se unirá como un Glob independiente por ${price} PyCoins.</p>
+          <input id="modal-glob-name" maxlength="18" autocomplete="off" placeholder="Nombre de tu Glob" value="" />
+          <button class="primary-button full-button" data-action="confirm-evolution-adoption" data-species-id="${species.id}" data-evolution-index="${modal.evolutionIndex}"><img src="${ASSETS.currencies.pycoins}" alt="" /> Confirmar por ${price}</button>
         </section>
       </div>
     `;
@@ -578,16 +759,162 @@ function reactToFace() {
   }, 2700);
 }
 
-function useCareItem(item) {
-  if (actionLocked || !item || item.category === 'play') return;
-  const glob = getActiveGlob(state);
+function pointInsideRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
 
-  if (state.currencies.pycoins < item.cost) {
-    showBombot('Te faltan PyCoins. Utiliza un juguete gratuito para conseguir más.');
+function getGlobDropRect() {
+  const stage = document.querySelector('#glob-interaction');
+  if (!stage) return null;
+  const rect = stage.getBoundingClientRect();
+  return {
+    left: rect.left + rect.width * 0.1,
+    right: rect.right - rect.width * 0.1,
+    top: rect.top + rect.height * 0.42,
+    bottom: rect.bottom - rect.height * 0.03,
+  };
+}
+
+function createScrubBubble(clientX, clientY) {
+  const room = document.querySelector('.room-card');
+  const layer = document.querySelector('#effect-layer');
+  if (!room || !layer) return;
+  const rect = room.getBoundingClientRect();
+  const bubble = document.createElement('span');
+  bubble.className = 'scrub-bubble';
+  bubble.textContent = Math.random() > 0.5 ? '○' : '◌';
+  bubble.style.left = `${clientX - rect.left}px`;
+  bubble.style.top = `${clientY - rect.top}px`;
+  layer.append(bubble);
+  setTimeout(() => bubble.remove(), 900);
+}
+
+function beginItemDrag(event) {
+  const source = event.target.closest('[data-drag-item]');
+  if (!source || view !== 'home' || actionLocked) return;
+  const item = ITEM_CATALOG.find((candidate) => candidate.id === source.dataset.dragItem);
+  if (!item || (state.inventory[item.id] ?? 0) <= 0) return;
+  event.preventDefault();
+
+  const ghost = document.createElement('img');
+  ghost.className = 'dragged-item';
+  ghost.src = item.art;
+  ghost.alt = '';
+  document.body.append(ghost);
+
+  dragSession = {
+    item,
+    ghost,
+    x: event.clientX,
+    y: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    lastTime: performance.now(),
+    velocityX: 0,
+    velocityY: 0,
+    scrubDistance: 0,
+    bubbleDistance: 0,
+  };
+  ghost.style.left = `${event.clientX}px`;
+  ghost.style.top = `${event.clientY}px`;
+  source.classList.add('is-dragging');
+  document.body.classList.add('is-dragging-item');
+  document.querySelector('.room-card')?.classList.add('is-awaiting-drop');
+}
+
+function moveItemDrag(event) {
+  if (!dragSession) return;
+  event.preventDefault();
+  const now = performance.now();
+  const elapsed = Math.max(8, now - dragSession.lastTime);
+  const deltaX = event.clientX - dragSession.lastX;
+  const deltaY = event.clientY - dragSession.lastY;
+  const distance = Math.hypot(deltaX, deltaY);
+  dragSession.velocityX = dragSession.velocityX * 0.55 + (deltaX / elapsed) * 0.45;
+  dragSession.velocityY = dragSession.velocityY * 0.55 + (deltaY / elapsed) * 0.45;
+  dragSession.x = event.clientX;
+  dragSession.y = event.clientY;
+  dragSession.lastX = event.clientX;
+  dragSession.lastY = event.clientY;
+  dragSession.lastTime = now;
+  dragSession.ghost.style.left = `${event.clientX}px`;
+  dragSession.ghost.style.top = `${event.clientY}px`;
+
+  const globRect = getGlobDropRect();
+  const overGlob = globRect && pointInsideRect(event.clientX, event.clientY, globRect);
+  document.querySelector('#glob-interaction')?.classList.toggle('is-drop-target', Boolean(overGlob));
+
+  if (dragSession.item.category === 'clean' && overGlob) {
+    dragSession.scrubDistance += distance;
+    dragSession.bubbleDistance += distance;
+    if (dragSession.bubbleDistance >= 32) {
+      dragSession.bubbleDistance = 0;
+      createScrubBubble(event.clientX, event.clientY);
+    }
+  }
+}
+
+function finishItemDrag(event) {
+  if (!dragSession) return;
+  const session = dragSession;
+  dragSession = null;
+  const room = document.querySelector('.room-card');
+  const roomRect = room?.getBoundingClientRect();
+  const globRect = getGlobDropRect();
+  const inRoom = roomRect && pointInsideRect(event.clientX, event.clientY, roomRect);
+  const overGlob = globRect && pointInsideRect(event.clientX, event.clientY, globRect);
+
+  session.ghost.remove();
+  document.querySelector('[data-drag-item].is-dragging')?.classList.remove('is-dragging');
+  document.body.classList.remove('is-dragging-item');
+  room?.classList.remove('is-awaiting-drop');
+  document.querySelector('#glob-interaction')?.classList.remove('is-drop-target');
+
+  if (!inRoom) {
+    showToast(`${session.item.name} vuelve a la mochila.`, '↩');
     return;
   }
 
-  state.currencies.pycoins -= item.cost;
+  if (session.item.category === 'play') {
+    playWithItem(session.item, {
+      x: event.clientX,
+      y: event.clientY,
+      velocityX: session.velocityX,
+      velocityY: session.velocityY,
+    });
+    return;
+  }
+
+  if (session.item.category === 'clean') {
+    const requiresScrub = session.item.id === 'soft-sponge' || session.item.id === 'care-brush';
+    if (overGlob && (!requiresScrub || session.scrubDistance >= 75)) {
+      useCareItem(session.item);
+    } else {
+      showToast(requiresScrub ? `Frota ${session.item.name} suavemente sobre el Glob.` : `Acerca ${session.item.name} al cuerpo del Glob.`, '○');
+    }
+    return;
+  }
+
+  if (overGlob) useCareItem(session.item);
+  else showToast(`Suelta ${session.item.name} sobre el Glob.`, '↩');
+}
+
+function consumeInventoryItem(item) {
+  if (!isConsumableItem(item)) return true;
+  const quantity = state.inventory[item.id] ?? 0;
+  if (quantity <= 0) return false;
+  state.inventory[item.id] = quantity - 1;
+  return true;
+}
+
+function useCareItem(item) {
+  if (actionLocked || !item || item.category === 'play') return;
+  const glob = getActiveGlob(state);
+  if ((state.inventory[item.id] ?? 0) <= 0 || !consumeInventoryItem(item)) {
+    showToast(`${item.name} ya no está en tu mochila.`, '!');
+    return;
+  }
+
   changeNeeds(glob, item.changes);
   state.stats.totalCareActions += 1;
   saveState(state);
@@ -657,16 +984,15 @@ function setupPetting() {
   target.addEventListener('pointercancel', finish);
 }
 
-function playWithItem(item) {
+function playWithItem(item, throwGesture = null) {
   if (actionLocked || !item || item.category !== 'play') return;
   const glob = getActiveGlob(state);
-  if (!canPerform(glob)) {
-    showBombot(`${glob.name} necesita comer, beber o descansar antes de jugar.`);
+  if ((state.inventory[item.id] ?? 0) <= 0) {
+    showToast(`${item.name} no está en tu mochila.`, '!');
     return;
   }
-
-  if (state.currencies.pycoins < item.cost) {
-    showBombot(`Necesitas ${item.cost - state.currencies.pycoins} PyCoins más para usar ${item.name}.`);
+  if (!canPerform(glob)) {
+    showBombot(`${glob.name} necesita comer, beber o descansar antes de jugar.`);
     return;
   }
 
@@ -685,7 +1011,6 @@ function playWithItem(item) {
   const room = document.querySelector('.room-card');
   const stage = document.querySelector('#glob-interaction');
   if (!room || !stage) return;
-  state.currencies.pycoins -= item.cost;
   actionLocked = true;
 
   const playObject = document.createElement('img');
@@ -698,9 +1023,22 @@ function playWithItem(item) {
     requestAnimationFrame(() => playObject.classList.add('is-active'));
     setTimeout(() => stage.classList.add('is-jumping'), 250);
   } else {
-    playObject.style.setProperty('--object-x', `${15 + Math.random() * 65}%`);
-    requestAnimationFrame(() => playObject.classList.add('is-thrown'));
-    setTimeout(() => stage.classList.add('is-fetching'), 420);
+    const roomRect = room.getBoundingClientRect();
+    const startX = Math.max(35, Math.min(roomRect.width - 35, (throwGesture?.x ?? roomRect.left + roomRect.width / 2) - roomRect.left));
+    const startY = Math.max(70, Math.min(roomRect.height - 70, (throwGesture?.y ?? roomRect.top + roomRect.height * 0.72) - roomRect.top));
+    const targetX = Math.max(55, Math.min(roomRect.width - 55, startX + (throwGesture?.velocityX ?? 0) * 180));
+    const targetY = Math.max(roomRect.height * 0.22, Math.min(roomRect.height * 0.68, startY + (throwGesture?.velocityY ?? -0.8) * 150));
+    playObject.style.left = `${startX}px`;
+    playObject.style.top = `${startY}px`;
+    playObject.style.bottom = 'auto';
+    playObject.style.setProperty('--throw-rotation', `${360 + Math.round(Math.hypot(throwGesture?.velocityX ?? 0, throwGesture?.velocityY ?? 0) * 180)}deg`);
+    stage.style.setProperty('--chase-x', `${Math.max(-roomRect.width * .34, Math.min(roomRect.width * .34, targetX - roomRect.width / 2))}px`);
+    requestAnimationFrame(() => {
+      playObject.classList.add('is-thrown');
+      playObject.style.left = `${targetX}px`;
+      playObject.style.top = `${targetY}px`;
+    });
+    setTimeout(() => stage.classList.add('is-fetching', 'is-chasing'), 420);
   }
 
   setTimeout(() => {
@@ -745,13 +1083,18 @@ app.addEventListener('keydown', (event) => {
     document.querySelector('[data-action="first-adopt"]')?.click();
   }
   if (event.key === 'Enter' && event.target.id === 'modal-glob-name') {
-    document.querySelector('[data-action="confirm-adoption"]')?.click();
+    document.querySelector('[data-action="confirm-adoption"], [data-action="confirm-evolution-adoption"]')?.click();
   }
   if (event.key === 'Escape' && modal) {
     modal = null;
     render();
   }
 });
+
+app.addEventListener('pointerdown', beginItemDrag);
+window.addEventListener('pointermove', moveItemDrag, { passive: false });
+window.addEventListener('pointerup', finishItemDrag);
+window.addEventListener('pointercancel', finishItemDrag);
 
 app.addEventListener('click', (event) => {
   const speciesButton = event.target.closest('[data-species]');
@@ -775,11 +1118,34 @@ app.addEventListener('click', (event) => {
     return;
   }
 
-  const itemButton = event.target.closest('[data-item-id]');
-  if (itemButton) {
-    const item = ITEM_CATALOG.find((candidate) => candidate.id === itemButton.dataset.itemId);
-    if (item?.category === 'play') playWithItem(item);
-    else useCareItem(item);
+  const buyButton = event.target.closest('[data-buy-item]');
+  if (buyButton) {
+    const item = ITEM_CATALOG.find((candidate) => candidate.id === buyButton.dataset.buyItem);
+    if (!item) return;
+    const alreadyOwned = (state.inventory[item.id] ?? 0) > 0;
+    if (!isConsumableItem(item) && alreadyOwned) return;
+    if (state.currencies.pycoins < item.cost) {
+      showToast(`Te faltan ${item.cost - state.currencies.pycoins} PyCoins.`, '!');
+      return;
+    }
+    state.currencies.pycoins -= item.cost;
+    state.inventory[item.id] = (state.inventory[item.id] ?? 0) + 1;
+    saveState(state);
+    render();
+    showToast(`${item.name} ya está disponible en la mochila de casa.`, '▣');
+    return;
+  }
+
+  const sellButton = event.target.closest('[data-sell-item]');
+  if (sellButton) {
+    const item = ITEM_CATALOG.find((candidate) => candidate.id === sellButton.dataset.sellItem);
+    if (!item || (state.inventory[item.id] ?? 0) <= 0) return;
+    const sellPrice = Math.max(1, Math.floor(item.cost / 2));
+    state.inventory[item.id] -= 1;
+    state.currencies.pycoins += sellPrice;
+    saveState(state);
+    render();
+    showToast(`Has vendido ${item.name} por ${sellPrice} PyCoins.`, '◇');
     return;
   }
 
@@ -795,6 +1161,21 @@ app.addEventListener('click', (event) => {
     view = 'home';
     showToast(`Ahora estás cuidando de ${getActiveGlob(state).name}.`, '♡');
     render();
+    return;
+  }
+
+  const openEvolutionAdoption = event.target.closest('[data-open-evolution-adoption]');
+  if (openEvolutionAdoption) {
+    const speciesId = openEvolutionAdoption.dataset.openEvolutionAdoption;
+    const evolutionIndex = Number(openEvolutionAdoption.dataset.evolutionIndex);
+    const price = getEvolutionPrice(speciesId, evolutionIndex);
+    if (state.currencies.pycoins < price) {
+      showToast(`Necesitas ${price - state.currencies.pycoins} PyCoins más.`, '!');
+      return;
+    }
+    modal = { type: 'evolution-adopt', speciesId, evolutionIndex };
+    render();
+    setTimeout(() => document.querySelector('#modal-glob-name')?.focus(), 0);
     return;
   }
 
@@ -843,14 +1224,15 @@ app.addEventListener('click', (event) => {
       showBombot(`${glob.name} ha evolucionado porque tú lo has decidido. Su forma anterior seguirá formando parte de su historia.`);
     }
   }
-  if (action === 'defer-evolution') {
+  if (action === 'keep-current-form') {
     const glob = getActiveGlob(state);
-    if (deferEvolution(glob)) {
+    if (keepCurrentForm(state, glob)) {
       saveState(state);
       render();
-      showToast(`${glob.name} conservará su forma actual. Podrás evolucionarlo más adelante.`, '♡');
+      showBombot(`${glob.name} conservará esta forma. Su evolución ya puede adoptarse por separado desde Compras → Criadero.`);
     }
   }
+  if (action === 'open-evolution-center') navigate('adoption');
   if (action === 'confirm-reset') {
     modal = { type: 'reset' };
     render();
@@ -874,6 +1256,24 @@ app.addEventListener('click', (event) => {
       view = 'home';
       showBombot(`${result.glob.name} ya forma parte de tu familia. Cuidadlo bien.`);
       render();
+    } else if (result.reason === 'pycoins') {
+      showToast('No tienes suficientes PyCoins.', '!');
+    }
+  }
+  if (action === 'confirm-evolution-adoption') {
+    const nameInput = document.querySelector('#modal-glob-name');
+    const name = nameInput?.value.trim() ?? '';
+    if (!name) {
+      nameInput?.classList.add('has-error');
+      nameInput?.focus();
+      return;
+    }
+    const result = purchaseEvolution(state, actionButton.dataset.speciesId, Number(actionButton.dataset.evolutionIndex), name);
+    if (result.ok) {
+      modal = null;
+      view = 'home';
+      render();
+      showToast(`${result.glob.name} ya está en casa.`, '♡');
     } else if (result.reason === 'pycoins') {
       showToast('No tienes suficientes PyCoins.', '!');
     }

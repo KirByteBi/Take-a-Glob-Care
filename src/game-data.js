@@ -196,6 +196,10 @@ export const ITEM_CATALOG = [
   { id: 'jump-rope', category: 'play', name: 'Cuerda de salto', description: 'Entrena el ritmo, el salto y la coordinación.', art: jumpRope, cost: 3, changes: { fun: 20, friendship: 2, food: -3, water: -4 }, activity: 'jump', xp: 16, reward: 11, reaction: 'ha completado una ronda de saltos' },
 ];
 
+export function isConsumableItem(item) {
+  return item.category === 'food' || item.category === 'drink' || item.id === 'bubble-shampoo';
+}
+
 export const PERSONALITY_REACTIONS = {
   green: {
     happy: 'descansa a tu lado, cómodo en casi cualquier situación',

@@ -24,6 +24,7 @@ export function createInitialState() {
       adoptions: 0,
     },
     purchasableEvolutions: [],
+    inventory: {},
     lastUpdatedAt: Date.now(),
   };
 }
@@ -38,6 +39,7 @@ function normalizeState(candidate) {
     currencies: { ...fallback.currencies, ...candidate.currencies },
     stats: { ...fallback.stats, ...candidate.stats },
     purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
+    inventory: candidate.inventory && typeof candidate.inventory === 'object' ? candidate.inventory : {},
     globs: Array.isArray(candidate.globs) ? candidate.globs : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
   };
@@ -132,7 +134,15 @@ export function adoptGlob(state, speciesId, name) {
   state.activeGlobId = id;
   state.stats.adoptions += 1;
 
-  if (isFirst) state.currencies.pycoins += 80;
+  if (isFirst) {
+    state.currencies.pycoins += 80;
+    state.inventory['glob-kibble'] = 3;
+    state.inventory['glob-cookies'] = 2;
+    state.inventory['fresh-water'] = 3;
+    state.inventory['bubble-shampoo'] = 1;
+    state.inventory['care-brush'] = 1;
+    state.inventory['green-ball'] = 1;
+  }
   saveState(state);
   return { ok: true, glob, isFirst };
 }
