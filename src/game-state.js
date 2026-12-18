@@ -222,17 +222,60 @@ export function getEvolutionStatus(glob) {
 
 export function evolveGlob(glob) {
   const status = getEvolutionStatus(glob);
-  if (!status.hasNext || !status.unlocked) return false;
+  if (!status.hasNext || !status.unlocked || status.declined) return false;
   glob.evolution = status.nextIndex;
-  glob.deferredEvolution = null;
+  glob.declinedEvolution = null;
   return true;
 }
 
-export function deferEvolution(glob) {
+export function getEvolutionPrice(speciesId, evolutionIndex) {
+  const species = getSpecies(speciesId);
+  return Math.ceil((species.adoptionCost * (1.15 ** evolutionIndex)) / 5) * 5;
+}
+
+export function keepCurrentForm(state, glob) {
   const status = getEvolutionStatus(glob);
-  if (!status.hasNext || !status.unlocked) return false;
-  glob.deferredEvolution = status.nextIndex;
+  if (!status.hasNext || !status.unlocked || status.declined) return false;
+  glob.declinedEvolution = status.nextIndex;
+  const key = `${glob.speciesId}:${status.nextIndex}`;
+  if (!state.purchasableEvolutions.includes(key)) state.purchasableEvolutions.push(key);
   return true;
+}
+
+export function purchaseEvolution(state, speciesId, evolutionIndex, name) {
+  const species = getSpecies(speciesId);
+  const key = `${speciesId}:${evolutionIndex}`;
+  if (!state.purchasableEvolutions.includes(key) || !species.forms[evolutionIndex]) {
+    return { ok: false, reason: 'locked' };
+  }
+  if (state.globs.some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex)) {
+    return { ok: false, reason: 'owned' };
+  }
+
+  const cost = getEvolutionPrice(speciesId, evolutionIndex);
+  if (state.currencies.pycoins < cost) return { ok: false, reason: 'pycoins', cost };
+  state.currencies.pycoins -= cost;
+
+  const startingXp = EVOLUTION_THRESHOLDS[evolutionIndex - 1] ?? 0;
+  const secondaryTrait = species.secondaryTraits[Math.floor(Math.random() * species.secondaryTraits.length)];
+  const glob = {
+    id: `${speciesId}-evo${evolutionIndex}-${Date.now().toString(36)}`,
+    speciesId,
+    name: name.trim().slice(0, 18) || `${species.shortName} EVO${evolutionIndex}`,
+    secondaryTrait,
+    adoptedAt: Date.now(),
+    needs: { food: 82, water: 84, clean: 88, fun: 76, friendship: 22 },
+    xp: { total: startingXp, ball: 0, jump: 0, walk: 0 },
+    level: Math.min(20, 1 + Math.floor(startingXp / 60)),
+    evolution: evolutionIndex,
+    declinedEvolution: null,
+  };
+
+  state.globs.push(glob);
+  state.activeGlobId = glob.id;
+  state.stats.adoptions += 1;
+  saveState(state);
+  return { ok: true, glob, cost };
 }
 
 export function respondsToCue(glob, randomValue = Math.random()) {

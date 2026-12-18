@@ -15,13 +15,16 @@ import {
   applyTimeDecay,
   canPerform,
   changeNeeds,
-  deferEvolution,
   evolveGlob,
   getActiveGlob,
   getCareAverage,
+  getEvolutionBonuses,
+  getEvolutionPrice,
   getEvolutionStatus,
   getMood,
+  keepCurrentForm,
   loadState,
+  purchaseEvolution,
   resetSave,
   respondsToCue,
   saveState,
@@ -293,6 +296,12 @@ function renderSpeciesChoice(species, selected) {
 
 function renderAdoptionCenter() {
   const active = getActiveGlob(state);
+  const evolutionOffers = state.purchasableEvolutions
+    .map((key) => {
+      const [speciesId, evolutionIndex] = key.split(':');
+      return { speciesId, evolutionIndex: Number(evolutionIndex) };
+    })
+    .filter(({ speciesId, evolutionIndex }) => getSpecies(speciesId).forms[evolutionIndex]);
   return `
     <section class="page-stack adoption-page">
       <div class="page-hero adoption-hero">
@@ -312,7 +321,8 @@ function renderAdoptionCenter() {
           ${state.globs
             .map((glob) => {
               const species = getSpecies(glob.speciesId);
-              return `<button class="family-avatar ${glob.id === active.id ? 'is-active' : ''}" data-switch-glob="${glob.id}" title="Jugar con ${escapeHtml(glob.name)}"><img src="${species.art}" alt="" style="filter:${species.artFilter || 'none'}" /><span>${escapeHtml(glob.name)}</span></button>`;
+              const formArt = species.forms[glob.evolution] ?? species.art;
+              return `<button class="family-avatar ${glob.id === active.id ? 'is-active' : ''}" data-switch-glob="${glob.id}" title="Jugar con ${escapeHtml(glob.name)}"><img src="${formArt}" alt="" style="filter:${species.artFilter || 'none'}" /><span>${escapeHtml(glob.name)}</span></button>`;
             })
             .join('')}
         </div>
@@ -320,6 +330,15 @@ function renderAdoptionCenter() {
       <div class="adoption-grid">
         ${SPECIES.map((species) => renderAdoptionCard(species)).join('')}
       </div>
+      ${evolutionOffers.length ? `
+        <section class="evolution-market">
+          <div class="section-heading"><div><span class="eyebrow">Evoluciones desbloqueadas</span><h2>Formas disponibles por separado</h2></div></div>
+          <p class="evolution-market-intro">Estas formas se desbloquearon al conservar la forma de otro Glob. Cada una cuesta un 15 % más que la etapa anterior.</p>
+          <div class="adoption-grid evolution-offer-grid">
+            ${evolutionOffers.map(({ speciesId, evolutionIndex }) => renderEvolutionOffer(speciesId, evolutionIndex)).join('')}
+          </div>
+        </section>
+      ` : ''}
       <p class="currency-note"><img src="${ASSETS.currencies.globets}" alt="" /> Los Globets se reservarán para contenido especial futuro. No son necesarios para adoptar.</p>
     </section>
   `;
@@ -351,6 +370,7 @@ function renderProfile(glob) {
   const care = rounded(getCareAverage(glob));
   const adoptedDate = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }).format(glob.adoptedAt);
   const evolutionStatus = getEvolutionStatus(glob);
+  const evolutionBonuses = getEvolutionBonuses(glob);
   const currentFormArt = species.forms[evolutionStatus.currentIndex] ?? species.art;
   const nextFormArt = evolutionStatus.hasNext ? species.forms[evolutionStatus.nextIndex] : null;
 
@@ -376,8 +396,11 @@ function renderProfile(glob) {
           <div class="skill-row"><span>Pelota y frisbee</span><strong>${glob.xp.ball} XP</strong></div>
           <div class="skill-row"><span>Salto</span><strong>${glob.xp.jump} XP</strong></div>
           <div class="skill-row is-locked"><span>Paseos</span><strong>Próximamente</strong></div>
+          <div class="skill-row evolution-bonus-row"><span>${evolutionBonuses.trait}</span><strong>Etapa ${evolutionBonuses.stage + 1}</strong></div>
+          <div class="skill-row evolution-bonus-row"><span>Capacidad de aprendizaje</span><strong>${evolutionBonuses.learningPercent ? `+${evolutionBonuses.learningPercent}%` : 'Base'}</strong></div>
+          <div class="skill-row evolution-bonus-row"><span>Respuesta a indicaciones</span><strong>${evolutionBonuses.responsePercent ? `+${evolutionBonuses.responsePercent}%` : 'Base'}</strong></div>
         </article>
-        <article class="card detail-card evolution-card ${evolutionStatus.unlocked ? 'is-ready' : ''}">
+        <article class="card detail-card evolution-card ${evolutionStatus.unlocked && !evolutionStatus.declined ? 'is-ready' : ''}">
           <span class="eyebrow">Evolución opcional</span>
           <h2>${evolutionStatus.isMax ? 'Evolución completa' : 'Tu decisión, a su tiempo'}</h2>
           <p>${evolutionStatus.isMax
@@ -388,7 +411,7 @@ function renderProfile(glob) {
             <div class="evolution-preview" aria-label="Comparación entre la forma actual y la siguiente">
               <div><img src="${currentFormArt}" alt="Forma actual" /><small>Actual</small></div>
               <span aria-hidden="true">→</span>
-              <div class="next-form ${evolutionStatus.unlocked ? '' : 'is-locked'}"><img src="${nextFormArt}" alt="Siguiente forma" /><small>${evolutionStatus.unlocked ? 'Desbloqueada' : 'Siguiente'}</small></div>
+              <div class="next-form ${evolutionStatus.unlocked ? '' : 'is-locked'}"><img src="${nextFormArt}" alt="Siguiente forma" /><small>${evolutionStatus.declined ? 'En adopciones' : evolutionStatus.unlocked ? 'Desbloqueada' : 'Siguiente'}</small></div>
             </div>
             <div class="evolution-progress">
               <div><span>Progreso de desbloqueo</span><strong>${Math.round(evolutionStatus.progress)}%</strong></div>
@@ -396,12 +419,15 @@ function renderProfile(glob) {
               <small>${glob.xp.total} / ${evolutionStatus.requiredXp} XP · La amistad no determina la evolución</small>
             </div>
             ${evolutionStatus.unlocked ? `
-              <div class="evolution-ready">
-                <strong>La evolución está disponible</strong>
-                <p>${evolutionStatus.deferred ? 'Has decidido conservar esta forma por ahora. La opción seguirá disponible.' : 'Puedes evolucionar ahora o conservar la forma actual sin perder el desbloqueo.'}</p>
+              <div class="evolution-ready ${evolutionStatus.declined ? 'is-declined' : ''}">
+                <strong>${evolutionStatus.declined ? 'Has conservado esta forma' : `${escapeHtml(glob.name)} está a punto de evolucionar`}</strong>
+                <p>${evolutionStatus.declined
+                  ? `Esta decisión queda aplicada a ${escapeHtml(glob.name)}. La forma siguiente puede adoptarse por separado por ${getEvolutionPrice(glob.speciesId, evolutionStatus.nextIndex)} PyCoins.`
+                  : 'Puedes dejar que evolucione gratuitamente o conservar su forma. Si la conservas, la evolución aparecerá como una adopción independiente con un precio un 15 % superior.'}</p>
                 <div class="evolution-actions">
-                  <button class="primary-button" data-action="evolve-glob">Evolucionar</button>
-                  <button class="secondary-button" data-action="defer-evolution">${evolutionStatus.deferred ? 'Seguir así' : 'Conservar forma'}</button>
+                  ${evolutionStatus.declined
+                    ? '<button class="primary-button" data-action="open-evolution-center">Ver evolución disponible</button>'
+                    : '<button class="primary-button" data-action="evolve-glob">Dejar evolucionar</button><button class="secondary-button" data-action="keep-current-form">Conservar forma</button>'}
                 </div>
               </div>
             ` : ''}
