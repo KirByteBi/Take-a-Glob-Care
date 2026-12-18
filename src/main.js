@@ -18,6 +18,7 @@ import {
   getMood,
   loadState,
   resetSave,
+  respondsToCue,
   saveState,
   setActiveGlob,
 } from './game-state.js';
@@ -513,6 +514,18 @@ function playBall() {
     return;
   }
 
+  if (!respondsToCue(glob)) {
+    const species = getSpecies(glob.speciesId);
+    changeNeeds(glob, { friendship: 0.5 });
+    saveState(state);
+    createEffects('pet');
+    const explanation = species.id === 'black'
+      ? `${glob.name} ha cambiado de idea de forma impredecible. Ten paciencia: la amistad mejorará su disposición a responder.`
+      : `${glob.name} se ha distraído. Una amistad mayor facilitará que responda a tus indicaciones.`;
+    showBombot(explanation);
+    return;
+  }
+
   const room = document.querySelector('.room-card');
   const stage = document.querySelector('#glob-interaction');
   if (!room || !stage) return;
@@ -528,14 +541,14 @@ function playBall() {
 
   setTimeout(() => {
     changeNeeds(glob, { fun: 18, friendship: 2, food: -2, water: -3 });
-    addExperience(glob, 'ball', 12);
+    const learnedXp = addExperience(glob, 'ball', 12);
     state.currencies.pycoins += 10;
     state.stats.ballsFetched += 1;
     state.stats.totalCareActions += 1;
     saveState(state);
     ball.remove();
     actionLocked = false;
-    showToast(`${glob.name} ha traído la pelota: +12 XP · +10 PyCoins`, '⚽');
+    showToast(`${glob.name} ha traído la pelota: +${learnedXp} XP · +10 PyCoins`, '⚽');
     render();
   }, 2500);
 }

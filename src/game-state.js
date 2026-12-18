@@ -66,10 +66,12 @@ export function applyTimeDecay(state, now = Date.now()) {
   if (elapsedHours < 0.001) return 0;
 
   for (const glob of state.globs) {
-    glob.needs.food = clamp(glob.needs.food - 4.5 * elapsedHours);
-    glob.needs.water = clamp(glob.needs.water - 5.5 * elapsedHours);
-    glob.needs.clean = clamp(glob.needs.clean - 2.6 * elapsedHours);
-    glob.needs.fun = clamp(glob.needs.fun - 3.8 * elapsedHours);
+    const species = getSpecies(glob.speciesId);
+    const decay = species.behavior.needDecay;
+    glob.needs.food = clamp(glob.needs.food - 4.5 * decay.food * elapsedHours);
+    glob.needs.water = clamp(glob.needs.water - 5.5 * decay.water * elapsedHours);
+    glob.needs.clean = clamp(glob.needs.clean - 2.6 * decay.clean * elapsedHours);
+    glob.needs.fun = clamp(glob.needs.fun - 3.8 * decay.fun * elapsedHours);
 
     const careAverage = (glob.needs.food + glob.needs.water + glob.needs.clean + glob.needs.fun) / 4;
     if (careAverage < 35) {
@@ -142,15 +144,32 @@ export function setActiveGlob(state, id) {
 }
 
 export function changeNeeds(glob, changes) {
+  const species = getSpecies(glob.speciesId);
   Object.entries(changes).forEach(([need, amount]) => {
-    glob.needs[need] = clamp((glob.needs[need] ?? 0) + amount);
+    const adjustedAmount = need === 'friendship' && amount > 0
+      ? amount * species.behavior.friendshipRate
+      : amount;
+    glob.needs[need] = clamp((glob.needs[need] ?? 0) + adjustedAmount);
   });
 }
 
 export function addExperience(glob, activity, amount) {
-  glob.xp[activity] = (glob.xp[activity] ?? 0) + amount;
-  glob.xp.total += amount;
+  const species = getSpecies(glob.speciesId);
+  const learnedAmount = Math.max(1, Math.round(amount * species.behavior.learningRate));
+  glob.xp[activity] = (glob.xp[activity] ?? 0) + learnedAmount;
+  glob.xp.total += learnedAmount;
   glob.level = Math.min(20, 1 + Math.floor(glob.xp.total / 60));
+  return learnedAmount;
+}
+
+export function respondsToCue(glob, randomValue = Math.random()) {
+  const species = getSpecies(glob.speciesId);
+  const chance = clamp(
+    species.behavior.responseBase + glob.needs.friendship * species.behavior.friendshipResponse,
+    0,
+    0.99,
+  );
+  return randomValue <= chance;
 }
 
 export function getCareAverage(glob) {
