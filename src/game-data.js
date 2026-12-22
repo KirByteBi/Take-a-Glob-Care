@@ -32,6 +32,7 @@ import starBall from './assets/items/star-ball.svg';
 import skyFrisbee from './assets/items/sky-frisbee.svg';
 import jumpRope from './assets/items/jump-rope.svg';
 import { PRODUCT_CATEGORIES, createProductCatalog } from './product-catalog.js';
+import { createWorldItems } from './world-data.js';
 
 export const ASSETS = {
   bombot,
@@ -174,8 +175,10 @@ export const NEEDS = [
 ];
 
 export const ITEM_CATEGORIES = PRODUCT_CATEGORIES;
+// La mochila incluye además la categoría «Etc.» para la basura encontrada en los paseos.
+export const BACKPACK_CATEGORIES = [...PRODUCT_CATEGORIES, { id: 'etc', label: 'Etc.', icon: '…' }];
 
-export const ITEM_CATALOG = createProductCatalog({
+export const ITEM_CATALOG = [...createProductCatalog({
   'glob-kibble': globKibble,
   'glob-cookies': globCookies,
   'apple-bites': appleBites,
@@ -190,7 +193,7 @@ export const ITEM_CATALOG = createProductCatalog({
   'star-ball': starBall,
   'sky-frisbee': skyFrisbee,
   'jump-rope': jumpRope,
-});
+}), ...createWorldItems()];
 
 export function isConsumableItem(item) {
   return item.ownership === 'consumable';

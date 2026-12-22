@@ -1,6 +1,7 @@
 import './styles.css';
 import {
   ASSETS,
+  BACKPACK_CATEGORIES,
   FACE_INTERACTIONS,
   ITEM_CATALOG,
   ITEM_CATEGORIES,
@@ -13,11 +14,14 @@ import {
 import {
   addExperience,
   addGlobalExperience,
+  addStamina,
+  addSwimSkill,
   adoptGlob,
   applyTimeDecay,
   canPerform,
   changeNeeds,
   claimDailyPlayReward,
+  completeContest,
   evolveGlob,
   getActiveGlob,
   getCareAverage,
@@ -25,6 +29,7 @@ import {
   getEvolutionPrice,
   getEvolutionStatus,
   getMood,
+  getStaminaCap,
   keepCurrentForm,
   loadState,
   meetsUnlock,
@@ -34,6 +39,26 @@ import {
   saveState,
   setActiveGlob,
 } from './game-state.js';
+import {
+  ACCESSORIES,
+  ACCESSORY_SLOTS,
+  BOTS,
+  COMPETITIONS,
+  COMPETITION_LEVELS,
+  canEquipAccessory,
+  describeContestRequirement,
+  describeMoveUnlock,
+  getAccessory,
+  getAllMoves,
+  getBotGlob,
+  getEquippedMoves,
+  isLevelOpen,
+  isMoveUnlocked,
+} from './world-data.js';
+import { getGlobArt, renderAccessoryLayers, renderGlobFigure } from './ui-kit.js';
+import { startCompetition } from './competitions.js';
+import { startRhythm } from './rhythm.js';
+import { openBotConversation, startWalk } from './walk.js';
 
 const BUILD_ID = __BUILD_ID__;
 const UPDATE_ATTEMPT_PREFIX = 'take-a-glob-care:update-attempt:';
@@ -80,6 +105,9 @@ let view = state.hasAdopted ? 'home' : 'adoption';
 let adoptionSelection = 'green';
 let adoptionName = '';
 let selectedItemCategory = 'food';
+let selectedContestCategory = 'disc';
+let selectedContestDifficulty = 'principiante';
+let contestSession = null;
 let actionLocked = false;
 let modal = null;
 let lastPetRewardAt = 0;
@@ -118,6 +146,58 @@ function announceProductUnlocks(unlocked, glob) {
   setTimeout(() => showBombot(`${glob.name} ha desbloqueado ${firstNames}${extra} en el supermercado.`), 420);
 }
 
+// Entorno compartido con los módulos de actividades (competiciones, ritmo y paseos).
+const env = {
+  get state() { return state; },
+  getGlob: () => getActiveGlob(state),
+  save: () => saveState(state),
+  toast: (message, icon) => showToast(message, icon),
+  bombot: (message) => showBombot(message),
+  onClosed: () => render(),
+  grantXp(glob, activity, amount, caretakerAmount = amount * 0.45) {
+    const before = getEvolutionStatus(glob);
+    const learned = addExperience(glob, activity, amount);
+    const progress = grantCaretakerExperience(glob, Math.max(2, Math.round(caretakerAmount)));
+    const after = getEvolutionStatus(glob);
+    if (after.unlocked && !before.unlocked && after.nextIndex === before.nextIndex) {
+      setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. La decisión está disponible en su ficha.`), 700);
+    } else {
+      announceProductUnlocks(progress.unlocked, glob);
+    }
+    return { learned, gained: progress.gained, unlocked: progress.unlocked };
+  },
+  finishContest({ competition, level, glob, score, won }) {
+    const levelIndex = COMPETITION_LEVELS.findIndex((candidate) => candidate.id === level.id);
+    const unlockedBefore = new Set(ITEM_CATALOG.filter((item) => meetsUnlock(state, item.unlock)).map((item) => item.id));
+    const learnedXp = addExperience(glob, competition.activity, 10 + levelIndex * 4 + (won ? 8 : 0));
+    grantCaretakerExperience(glob, Math.max(3, Math.round(learnedXp * 0.5)));
+    const result = completeContest(state, glob, competition.id, level.id, score, level.rewards, {
+      passed: won,
+      relatedCategories: competition.unlocks,
+    });
+    let coins = 0;
+    if (won && !result.firstWin) {
+      coins = claimDailyPlayReward(state, 6 + levelIndex * 4);
+      state.currencies.pycoins += coins;
+    }
+    changeNeeds(glob, { fun: won ? 10 : 4, friendship: won ? 1.5 : 0.6, food: -4, water: -6 });
+    state.stats.totalCareActions += 1;
+    const unlocked = ITEM_CATALOG.filter((item) => !unlockedBefore.has(item.id) && meetsUnlock(state, item.unlock));
+    saveState(state);
+    return { ...result, coins, learnedXp, unlocked };
+  },
+  finishRhythm({ glob, accuracy, beats }) {
+    const learnedXp = addExperience(glob, 'jump', Math.max(4, Math.round(beats * 0.2 * (accuracy / 100))));
+    grantCaretakerExperience(glob, Math.max(2, Math.round(learnedXp * 0.45)));
+    const coins = accuracy >= 30 ? claimDailyPlayReward(state, Math.round(3 + accuracy / 12)) : 0;
+    state.currencies.pycoins += coins;
+    changeNeeds(glob, { fun: 8 + accuracy * 0.12, friendship: 0.6 + accuracy * 0.015, food: -2, water: -3 });
+    state.stats.ropeSessions = (state.stats.ropeSessions ?? 0) + 1;
+    saveState(state);
+    return { coins, learnedXp };
+  },
+};
+
 function render() {
   applyTimeDecay(state);
   if (!state.hasAdopted) {
@@ -131,6 +211,7 @@ function render() {
       ${renderHeader(activeGlob)}
       <main class="main-content" id="main-content">
         ${view === 'home' ? renderHome(activeGlob) : ''}
+        ${view === 'contests' ? renderActivities(activeGlob) : ''}
         ${view === 'shopping' ? renderShoppingHub() : ''}
         ${view === 'shop' ? renderShop() : ''}
         ${view === 'secondhand' ? renderSecondHandShop() : ''}
@@ -177,7 +258,7 @@ function renderNavigation() {
   const navItems = [
     ['home', '⌂', 'Hogar'],
     ['shopping', '▣', 'Compras'],
-    ['contests', '♕', 'Concursos'],
+    ['contests', '♕', 'Actividades'],
     ['profile', '●', 'Mi Glob'],
   ];
 
@@ -202,6 +283,7 @@ function renderHome(glob) {
   const art = species.forms[Math.min(glob.evolution, species.forms.length - 1)] ?? species.art;
   const reactionKey = mood.id === 'good' ? 'happy' : mood.id;
   const reaction = PERSONALITY_REACTIONS[species.id][reactionKey] ?? PERSONALITY_REACTIONS[species.id].neutral;
+  const accessoryLayers = renderAccessoryLayers(glob);
 
   return `
     <section class="home-layout">
@@ -236,7 +318,11 @@ function renderHome(glob) {
           style="--glob-color: ${species.color}"
         >
           <span class="glob-shadow"></span>
-          <img src="${art}" alt="${species.name}, ${escapeHtml(glob.name)}" style="filter:${species.artFilter || 'none'}" draggable="false" />
+          <div class="glob-body">
+            ${accessoryLayers.back}
+            <img class="glob-main" src="${art}" alt="${species.name}, ${escapeHtml(glob.name)}" style="filter:${species.artFilter || 'none'}" draggable="false" />
+            ${accessoryLayers.front}
+          </div>
           <button
             class="face-hotspot face-hotspot--${species.id}"
             data-action="face-touch"
@@ -256,7 +342,7 @@ function renderHome(glob) {
           <div><span class="eyebrow">Arrastra hasta la habitación</span><h2>Tu mochila</h2></div>
         </div>
         <div class="item-category-tabs" role="tablist" aria-label="Tipos de objetos">
-          ${ITEM_CATEGORIES.map((category) => `
+          ${BACKPACK_CATEGORIES.map((category) => `
             <button
               class="item-category ${selectedItemCategory === category.id ? 'is-active' : ''}"
               data-item-category="${category.id}"
@@ -274,6 +360,55 @@ function renderHome(glob) {
           <small>${60 - (glob.xp.total % 60)} XP para el siguiente nivel</small>
         </div>
       </aside>
+    </section>
+  `;
+}
+
+function renderCompetitionCard(competition, glob) {
+  const swimLocked = competition.requiresSwim && (glob.skills?.swim ?? 0) < competition.requiresSwim;
+  return `
+    <article class="competition-card card">
+      <div class="competition-icon" aria-hidden="true">${competition.icon}</div>
+      <div class="competition-copy">
+        <h3>${competition.name}</h3>
+        <p>${competition.description}</p>
+        ${swimLocked ? `<p class="competition-lock">Necesita ${competition.requiresSwim} de natación. ${escapeHtml(glob.name)} tiene ${Math.round(glob.skills?.swim ?? 0)}.</p>` : ''}
+        <div class="level-chips">
+          ${COMPETITION_LEVELS.map((level, index) => {
+            const open = isLevelOpen(state, competition.id, index) && !swimLocked;
+            const key = `${competition.id}:${level.id}`;
+            const won = state.progression.completedContests.includes(key);
+            const best = state.progression.contestScores[key];
+            return `<button type="button" class="level-chip ${won ? 'is-won' : ''}" data-start-competition="${competition.id}" data-level-index="${index}" ${open ? '' : 'disabled'}><strong>${level.label}${won ? ' ✓' : ''}</strong><small>${best ? `Récord ${best}` : open ? 'Disponible' : 'Bloqueado'}</small></button>`;
+          }).join('')}
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderActivities(glob) {
+  const species = getSpecies(glob.speciesId);
+  return `
+    <section class="page-stack activities-page">
+      <div class="page-hero contests-hero">
+        <div><span class="eyebrow">Actividades</span><h1>Compite, juega y explora.</h1><p>${escapeHtml(glob.name)} (${species.name}) puede entrenar en cinco niveles de competición: Novato, Aprendiz, Veterano, Maestro y Campeonato. Ganar desbloquea productos y premios.</p></div>
+        <div class="hero-bombot"><img src="${ASSETS.bombot}" alt="Bombot" /></div>
+      </div>
+      <div class="section-heading"><div><span class="eyebrow">Competiciones</span><h2>Pon a prueba vuestro entrenamiento</h2></div></div>
+      <div class="competition-grid">${COMPETITIONS.map((competition) => renderCompetitionCard(competition, glob)).join('')}</div>
+      <div class="section-heading"><div><span class="eyebrow">Minijuegos y actividades</span><h2>Sin presión</h2></div></div>
+      <div class="activity-grid">
+        <article class="activity-card card"><span class="activity-icon">♪</span><div><h3>Cuerda Rítmica</h3><p>Haz que ${escapeHtml(glob.name)} salte al ritmo de una canción del juego, de un MP3 o de una URL. Consigue monedas al completarla.</p></div><button class="primary-button" data-action="start-rhythm">Jugar</button></article>
+        <article class="activity-card card"><span class="activity-icon">⌂</span><div><h3>Pasear</h3><p>Traza una ruta por el mapa, visita parques, piscinas y tiendas de gangas, y busca regalos. Rendimiento: ${Math.round(glob.stamina)} / ${getStaminaCap(glob)}.</p></div><button class="primary-button" data-action="start-walk">Salir de paseo</button></article>
+      </div>
+      <div class="section-heading"><div><span class="eyebrow">Cuidadores</span><h2>Otros cuidadores del barrio</h2></div></div>
+      <div class="bot-grid">
+        ${BOTS.map((bot) => {
+          const botGlob = getBotGlob(bot, state);
+          const botSpecies = getSpecies(botGlob.speciesId);
+          return `<button type="button" class="bot-card card" data-talk-bot="${bot.id}" style="--species-color:${botSpecies.color}"><img src="${getGlobArt(botGlob)}" alt="" /><span><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(botGlob.name)} · forma ${botGlob.evolution + 1}</small></span></button>`;
+        }).join('')}
+      </div>
     </section>
   `;
 }
@@ -317,7 +452,7 @@ function renderInventoryShelf(categoryId) {
 function describeUnlock(requirement) {
   if (!requirement || requirement.type === 'starter') return 'Disponible desde el inicio';
   if (requirement.type === 'xp') return `${requirement.amount} XP de cuidador`;
-  if (requirement.type === 'contest') return `Gana ${requirement.contest} · ${requirement.difficulty}`;
+  if (requirement.type === 'contest') return describeContestRequirement(requirement);
   return 'Requisito pendiente';
 }
 
@@ -374,7 +509,7 @@ function renderShoppingHub() {
 }
 
 function renderSecondHandShop() {
-  const ownedItems = ITEM_CATALOG.filter((item) => item.cost > 0 && (state.inventory[item.id] ?? 0) > 0);
+  const ownedItems = ITEM_CATALOG.filter((item) => (item.cost > 0 || item.isTrash) && (state.inventory[item.id] ?? 0) > 0);
   return `
     <section class="page-stack secondhand-page">
       <div class="page-hero secondhand-hero"><div><span class="eyebrow">Tienda de segunda mano</span><h1>Lo que ya no usas puede servir a otro.</h1><p>Vendemos una unidad cada vez. Los objetos se valoran en la mitad de su precio original.</p></div></div>
@@ -382,7 +517,7 @@ function renderSecondHandShop() {
       <div class="secondhand-grid">
         ${ownedItems.length ? ownedItems.map((item) => {
           const quantity = state.inventory[item.id];
-          const sellPrice = Math.max(1, Math.floor(item.cost / 2));
+          const sellPrice = item.sellValue ?? Math.max(1, Math.floor(item.cost / 2));
           const sellCurrency = item.currency === 'globets' ? 'Globets' : 'PyCoins';
           return `<article class="secondhand-item card"><img src="${item.art}" alt="${escapeHtml(item.name)}" /><div><h3>${escapeHtml(item.name)}</h3><p>${isConsumableItem(item) ? `Cantidad: ${quantity}` : 'Objeto duradero'}</p></div><button class="secondary-button" data-sell-item="${item.id}">Vender por ${sellPrice} ${sellCurrency}</button></article>`;
         }).join('') : '<div class="empty-shop card"><span>□</span><h2>No tienes objetos para vender</h2><p>Compra suministros en el supermercado o conserva los que ya posees.</p></div>'}
@@ -416,7 +551,7 @@ function renderShop() {
         </div>
       </div>
       <div class="shop-grid">
-        ${ITEM_CATALOG.filter((item) => item.category === selectedItemCategory).map(renderShopItem).join('')}
+        ${ITEM_CATALOG.filter((item) => item.category === selectedItemCategory && !item.shopHidden).map(renderShopItem).join('')}
       </div>
     </section>
   `;
@@ -570,7 +705,7 @@ function renderProfile(glob) {
   return `
     <section class="page-stack profile-page">
       <div class="profile-hero" style="--species-color:${species.color}">
-        <div class="profile-art"><span class="profile-orbit"></span><img src="${currentFormArt}" alt="${species.name}" style="filter:${species.artFilter || 'none'}" /></div>
+        <div class="profile-art"><span class="profile-orbit"></span>${renderGlobFigure(glob, 'profile-figure')}</div>
         <div class="profile-intro">
           <span class="eyebrow">Ficha de compañero</span>
           <h1>${escapeHtml(glob.name)}</h1>
@@ -588,7 +723,11 @@ function renderProfile(glob) {
           <div class="big-stat"><strong>${glob.xp.total}</strong><span>XP total</span></div>
           <div class="skill-row"><span>Pelota y frisbee</span><strong>${glob.xp.ball} XP</strong></div>
           <div class="skill-row"><span>Salto</span><strong>${glob.xp.jump} XP</strong></div>
-          <div class="skill-row is-locked"><span>Paseos</span><strong>Próximamente</strong></div>
+          <div class="skill-row"><span>Paseos</span><strong>${glob.xp.walk} XP</strong></div>
+          <div class="skill-row"><span>Carreras</span><strong>${glob.xp.race} XP</strong></div>
+          <div class="skill-row"><span>Combate</span><strong>${glob.xp.battle} XP</strong></div>
+          <div class="skill-row"><span>Natación</span><strong>${Math.round(glob.skills.swim)} / 100</strong></div>
+          <div class="skill-row"><span>Rendimiento de paseo</span><strong>${Math.round(glob.stamina)} / ${getStaminaCap(glob)}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>${evolutionBonuses.trait}</span><strong>Etapa ${evolutionBonuses.stage + 1}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>Capacidad de aprendizaje</span><strong>${evolutionBonuses.learningPercent ? `+${evolutionBonuses.learningPercent}%` : 'Base'}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>Respuesta a indicaciones</span><strong>${evolutionBonuses.responsePercent ? `+${evolutionBonuses.responsePercent}%` : 'Base'}</strong></div>
@@ -626,6 +765,8 @@ function renderProfile(glob) {
             ` : ''}
           ` : '<div class="evolution-complete"><span>★</span><strong>Última forma alcanzada</strong></div>'}
         </article>
+        ${renderMovesCard(glob)}
+        ${renderAccessoriesCard(glob)}
         <article class="card detail-card stats-card">
           <span class="eyebrow">Bienestar</span><h2>${care}% de cuidados</h2><p>La experiencia indica lo que sabe hacer. Los cuidados y la amistad influyen en sus ganas de colaborar.</p>
           <div class="wellbeing-ring" style="--progress:${care * 3.6}deg"><span>${care}<small>/100</small></span></div>
@@ -634,6 +775,44 @@ function renderProfile(glob) {
       <button class="text-button danger-link" data-action="confirm-reset">Reiniciar partida guardada</button>
     </section>
   `;
+}
+
+function renderMovesCard(glob) {
+  const moves = getAllMoves(glob.speciesId);
+  const equipped = getEquippedMoves(glob);
+  return `
+    <article class="card detail-card moves-card">
+      <span class="eyebrow">Combates</span><h2>Movimientos (${equipped.length}/4 equipados)</h2>
+      <p>Cada Glob puede aprender ocho movimientos con amistad y experiencia. En combate solo puedes llevar cuatro. Los tres primeros son comunes a todas las familias.</p>
+      <div class="move-list">
+        ${moves.map((move, index) => {
+          const unlocked = isMoveUnlocked(glob, move);
+          const isEquipped = equipped.includes(move.id);
+          return `<button type="button" class="move-row ${isEquipped ? 'is-equipped' : ''}" data-toggle-move="${move.id}" ${unlocked ? '' : 'disabled'}>
+            <span><strong>${escapeHtml(move.name)}</strong><small>${index < 3 ? 'Genérico' : 'Familia'} · ${escapeHtml(move.description)}</small></span>
+            <em>${unlocked ? (isEquipped ? 'Equipado' : 'Equipar') : escapeHtml(describeMoveUnlock(move))}</em>
+          </button>`;
+        }).join('')}
+      </div>
+    </article>`;
+}
+
+function renderAccessoriesCard(glob) {
+  const owned = state.accessories.map(getAccessory).filter(Boolean);
+  return `
+    <article class="card detail-card accessories-card">
+      <span class="eyebrow">Personalización</span><h2>Accesorios</h2>
+      <p>Un sombrero, unas gafas o un collar y un traje. Algunas formas también pueden llevar un accesorio de mano. No todos son compatibles con todos los Globs.</p>
+      ${ACCESSORY_SLOTS.map((slot) => {
+        const slotItems = owned.filter((accessory) => accessory.slot === slot.id);
+        const equippedId = glob.accessories?.[slot.id];
+        return `<div class="accessory-slot"><h3>${slot.label}${equippedId ? `: ${escapeHtml(getAccessory(equippedId)?.name ?? '')}` : ''}</h3>
+          <div class="accessory-options">${slotItems.length ? slotItems.map((accessory) => {
+            const compatibility = canEquipAccessory(glob, accessory);
+            return `<button type="button" class="accessory-option ${equippedId === accessory.id ? 'is-equipped' : ''} ${compatibility.ok ? '' : 'is-incompatible'}" data-toggle-accessory="${accessory.id}" title="${escapeHtml(compatibility.ok ? accessory.name : compatibility.reason)}"><img src="${accessory.art}" alt="" /><span>${escapeHtml(accessory.name)}</span></button>`;
+          }).join('') : '<small class="accessory-empty">Aún no tienes ninguno. Búscalos en los paseos.</small>'}</div></div>`;
+      }).join('')}
+    </article>`;
 }
 
 function renderModal() {
@@ -954,12 +1133,18 @@ function consumeInventoryItem(item) {
 function useCareItem(item) {
   if (actionLocked || !item || item.activity) return;
   const glob = getActiveGlob(state);
+  if (item.isTrash) {
+    showToast(`${glob.name} no quiere ${item.name.toLowerCase()}. Mejor véndelo en Segunda mano.`, '!');
+    return;
+  }
   if ((state.inventory[item.id] ?? 0) <= 0 || !consumeInventoryItem(item)) {
     showToast(`${item.name} ya no está en tu mochila.`, '!');
     return;
   }
 
   changeNeeds(glob, item.changes);
+  if (item.staminaBoost) addStamina(glob, item.staminaBoost);
+  if (item.swimBoost) addSwimSkill(glob, item.swimBoost);
   const evolutionBefore = getEvolutionStatus(glob);
   const bonusXp = item.xpGrant ? addExperience(glob, 'care', item.xpGrant) : 0;
   const evolutionAfter = getEvolutionStatus(glob);
@@ -1227,10 +1412,7 @@ function playWithItem(item, throwGesture = null) {
 }
 
 function navigate(nextView) {
-  if (nextView === 'contests') {
-    showBombot('Estoy preparando los concursos. Entrena con la pelota y pronto valoraré vuestro progreso.');
-    return;
-  }
+  if (selectedItemCategory === 'etc' && nextView !== 'home') selectedItemCategory = 'food';
   view = nextView;
   modal = null;
   render();
@@ -1308,6 +1490,61 @@ app.addEventListener('click', (event) => {
     return;
   }
 
+  const competitionButton = event.target.closest('[data-start-competition]');
+  if (competitionButton) {
+    startCompetition(env, competitionButton.dataset.startCompetition, Number(competitionButton.dataset.levelIndex));
+    return;
+  }
+
+  const botButton = event.target.closest('[data-talk-bot]');
+  if (botButton) {
+    const bot = BOTS.find((candidate) => candidate.id === botButton.dataset.talkBot);
+    if (bot) openBotConversation(env, bot);
+    return;
+  }
+
+  const moveButton = event.target.closest('[data-toggle-move]');
+  if (moveButton) {
+    const glob = getActiveGlob(state);
+    const moveId = moveButton.dataset.toggleMove;
+    const current = getEquippedMoves(glob);
+    if (current.includes(moveId)) {
+      if (current.length <= 1) {
+        showToast('Necesitas al menos un movimiento equipado.', '!');
+        return;
+      }
+      glob.equippedMoves = current.filter((id) => id !== moveId);
+    } else if (current.length >= 4) {
+      showToast('Solo puedes equipar cuatro movimientos. Desequipa uno antes.', '!');
+      return;
+    } else {
+      glob.equippedMoves = [...current, moveId];
+    }
+    saveState(state);
+    render();
+    return;
+  }
+
+  const accessoryButton = event.target.closest('[data-toggle-accessory]');
+  if (accessoryButton) {
+    const glob = getActiveGlob(state);
+    const accessory = getAccessory(accessoryButton.dataset.toggleAccessory);
+    if (!accessory) return;
+    if (glob.accessories[accessory.slot] === accessory.id) {
+      glob.accessories[accessory.slot] = null;
+    } else {
+      const compatibility = canEquipAccessory(glob, accessory);
+      if (!compatibility.ok) {
+        showToast(compatibility.reason, '!');
+        return;
+      }
+      glob.accessories[accessory.slot] = accessory.id;
+    }
+    saveState(state);
+    render();
+    return;
+  }
+
   const buyButton = event.target.closest('[data-buy-item]');
   if (buyButton) {
     const item = ITEM_CATALOG.find((candidate) => candidate.id === buyButton.dataset.buyItem);
@@ -1336,7 +1573,7 @@ app.addEventListener('click', (event) => {
   if (sellButton) {
     const item = ITEM_CATALOG.find((candidate) => candidate.id === sellButton.dataset.sellItem);
     if (!item || (state.inventory[item.id] ?? 0) <= 0) return;
-    const sellPrice = Math.max(1, Math.floor(item.cost / 2));
+    const sellPrice = item.sellValue ?? Math.max(1, Math.floor(item.cost / 2));
     const currencyId = item.currency ?? 'pycoins';
     const currencyLabel = currencyId === 'globets' ? 'Globets' : 'PyCoins';
     state.inventory[item.id] -= 1;
@@ -1406,6 +1643,8 @@ app.addEventListener('click', (event) => {
   }
 
   if (action === 'go-home') navigate('home');
+  if (action === 'start-rhythm') startRhythm(env);
+  if (action === 'start-walk') startWalk(env);
   if (action === 'face-touch') reactToFace();
   if (action === 'pet-quick' && event.detail === 0) rewardPetting();
   if (action === 'evolve-glob') {

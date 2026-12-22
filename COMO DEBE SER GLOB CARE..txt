@@ -1,0 +1,338 @@
+GLOB CARE — DOCUMENTO TÉCNICO
+
+Diseño de sistemas y mecánicas para su implementación
+
+------------------------------------------------------------------------
+
+1. CONCEPTO GENERAL
+
+Glob Care toma como referencia dos juegos principales: Pou y Nintendogs.
+Cada uno aporta elementos diferentes a la experiencia de juego.
+
+1.1. Elementos inspirados en Pou
+
+La influencia de Pou se encuentra principalmente en la interfaz y en la
+interacción del Glob con su entorno.
+
+-   Las necesidades del Glob se muestran tanto mediante el propio
+    personaje como a través de la interfaz.
+-   Los objetos e ítems disponibles se gestionan mediante un menú.
+-   La interfaz general seguirá una estructura visual similar a la de
+    Pou, aunque el menú de objetos tomará como referencia la
+    organización de Nintendogs.
+-   Las reacciones del Glob a su entorno y a las acciones del jugador
+    forman parte de la experiencia principal.
+
+1.2. Elementos inspirados en Nintendogs
+
+Nintendogs sirve como referencia para las mecánicas de cuidado y las
+actividades disponibles.
+
+Se tomarán como base:
+
+-   El cuidado y la crianza de mascotas.
+-   La enseñanza y el entrenamiento.
+-   Los minijuegos.
+-   Los paseos y la exploración.
+-   Las competiciones.
+
+El juego tendrá arte y escenarios en 2D, a diferencia del Nintendogs
+original, que utiliza entornos 3D. Por tanto, algunas mecánicas deberán
+adaptarse a esta perspectiva.
+
+------------------------------------------------------------------------
+
+2. CUIDADORES CONTROLADOS POR EL JUEGO (BOTS)
+
+Los demás cuidadores que el jugador encuentre durante la partida estarán
+predefinidos y funcionarán como bots. No habrá multijugador por el
+momento.
+
+2.1. Comportamiento de los cuidadores
+
+-   Los bots siempre mantienen a sus Globs bien cuidados.
+-   Pueden ofrecer consejos útiles al jugador.
+-   Pueden observar las estadísticas del Glob del jugador y señalar sus
+    necesidades.
+-   Entre sus observaciones pueden indicar si el Glob tiene hambre, sed,
+    está sucio o se encuentra en buen estado.
+-   También pueden comentar positivamente cuando el Glob está bien
+    cuidado.
+
+2.2. Globs de los bots
+
+Los Globs de los cuidadores controlados por el juego tendrán una
+experiencia equiparable a la del jugador.
+
+-   Sus Globs podrán evolucionar.
+-   Los bots siempre evolucionarán a sus Globs.
+-   Sus Globs podrán reaccionar de acuerdo con su evolución y
+    experiencia.
+
+------------------------------------------------------------------------
+
+3. COMPETICIONES
+
+Las competiciones permiten poner a prueba las habilidades y el
+entrenamiento de los Globs.
+
+Existen cinco niveles de competición, ordenados de menor a mayor
+dificultad:
+
+1.  Novato.
+2.  Aprendiz.
+3.  Veterano.
+4.  Maestro.
+5.  Campeonato.
+
+3.1. Lanzamiento de frisbee o pelota
+
+Lanzamiento de frisbee
+
+La mecánica es prácticamente idéntica a la de Nintendogs.
+
+-   El jugador lanza un frisbee para que su Glob lo recoja.
+-   Cuanto más lejos llegue el lanzamiento y consiga atraparlo el Glob,
+    más puntos obtendrá.
+-   Los Globs participantes pueden ser diferentes entre sí y contar con
+    puntuaciones distintas, dentro de unos valores numéricos
+    establecidos.
+
+Lanzamiento de pelota
+
+La mecánica es similar a la del frisbee, pero tiene una condición
+adicional:
+
+-   El jugador lanza una pelota para que el Glob la atrape.
+-   Si el Glob no consigue atraparla antes de que la pelota llegue a su
+    tercer toque (es decir, la pelota solo puede botar dos veces), se
+    contabilizará como un fallo.
+
+3.2. Carreras
+
+Existen dos modalidades de carrera: carrera limpia y carrera de
+obstáculos.
+
+Carrera limpia
+
+-   Gana el Glob que consiga alcanzar la meta en menos tiempo.
+-   Durante determinados tramos, el jugador podrá acariciar al Glob para
+    animarlo a esprintar.
+-   Este estímulo aumentará temporalmente su velocidad durante unos
+    segundos.
+
+Carrera de obstáculos
+
+La mecánica será prácticamente idéntica a la de Nintendogs, adaptada a
+una perspectiva 2D.
+
+El cambio principal respecto al juego original será la adaptación de sus
+escenarios y obstáculos a este formato.
+
+3.3. Combates de Globs
+
+Los combates toman como referencia el sistema de enfrentamientos de
+Pokémon, pero sin desventajas entre tipos.
+
+Todos los participantes son Globs y, aunque estén compuestos por
+diferentes materiales, todos terminan siendo gelatina. Por tanto, no
+habrá un sistema de ventajas y desventajas de tipos.
+
+Movimientos
+
+-   Cada Glob dispone de un conjunto de ocho movimientos que podrá
+    conseguir progresivamente.
+-   Para desbloquear movimientos será necesario desarrollar la amistad y
+    la experiencia.
+-   Algunos movimientos serán exclusivos de determinadas evoluciones.
+-   Existen tres movimientos genéricos que comparten todos los Globs,
+    independientemente de su familia.
+-   Además, cada familia dispone de sus propios movimientos, que aportan
+    variedad a los combates.
+-   Durante una competición, el jugador solamente podrá equipar cuatro
+    movimientos.
+
+------------------------------------------------------------------------
+
+4. MINIJUEGOS Y ACTIVIDADES
+
+Los minijuegos son actividades que el jugador puede realizar con sus
+Globs.
+
+Entre ellas se encuentran los juegos de habilidad, como la Cuerda
+Rítmica, y actividades de exploración, como los paseos.
+
+4.1. Cuerda Rítmica
+
+El jugador deberá hacer que su Glob salte al ritmo de una canción.
+
+Selección de música
+
+El jugador podrá elegir entre:
+
+-   Canciones predeterminadas incluidas en el juego.
+-   Música proporcionada por el propio jugador mediante una URL.
+-   Archivos de música en formato MP3.
+
+Recompensas
+
+La Cuerda Rítmica no tendrá una competición propia.
+
+En su lugar, el jugador podrá conseguir monedas al completar la
+actividad.
+
+Nota de diseño: inicialmente se planteó como una competición, pero se
+trasladó a la categoría de minijuegos para permitir que el jugador
+eligiera la música.
+
+4.2. Pasear
+
+El paseo es una actividad de exploración con mayor profundidad que
+simplemente sacar al Glob a dar una vuelta.
+
+Inicio del paseo
+
+1.  El jugador selecciona la opción de paseo.
+2.  Escoge el Glob que desea llevar.
+3.  Se abre un mapa con diferentes ubicaciones.
+4.  El jugador dibuja el recorrido que quiere realizar, teniendo en
+    cuenta el rendimiento del Glob.
+
+El mapa contiene elementos decorativos, como edificios grises y fuentes,
+además de ubicaciones y acontecimientos que pueden resultar útiles
+durante la exploración.
+
+Rendimiento del Glob
+
+El rendimiento determina la capacidad del Glob para realizar paseos más
+largos.
+
+-   Aumenta al salir de paseo y participar en actividades que
+    proporcionen experiencia.
+-   Tiene un límite máximo para cada evolución.
+-   Las evoluciones superiores permiten alcanzar un límite de
+    rendimiento mayor y, por tanto, realizar paseos más largos.
+
+4.2.1. Ubicaciones del mapa
+
+1. Tu casa
+
+-   Es el punto de referencia del jugador.
+-   Se representa mediante un edificio con tejado rojo o verde.
+-   El jugador deberá regresar a casa cuando termine el paseo.
+
+2. Piscinas
+
+-   Son zonas en las que el jugador puede enseñar a nadar a su Glob.
+-   Aprender a nadar será fundamental para determinados niveles de la
+    carrera de obstáculos.
+-   Se contempla añadir una tercera modalidad de competición: la carrera
+    acuática.
+-   Las piscinas suelen aparecer en sustitución de los parques.
+-   Cuando aparecen, pueden desaparecer durante varios días antes de
+    volver a estar disponibles.
+
+3. Parques y campos
+
+-   Son espacios amplios donde el jugador puede jugar con el frisbee.
+-   También permiten encontrarse con otros Globs y sus cuidadores.
+-   Estos encuentros serán normalmente con bots, ya que el juego no
+    contará con multijugador de momento.
+-   Suelen encontrarse en zonas amplias y alejadas de la casa.
+
+4. Tiendas de gangas
+
+-   Durante cada paseo aparecen entre dos y tres tiendas de gangas.
+-   Suelen encontrarse lejos de la casa.
+-   Ofrecen artículos con descuentos y permiten conseguir objetos que no
+    aparecen en la tienda habitual.
+-   Los objetos exclusivos de estas tiendas están pendientes de
+    definición y por ende habra que reinventarlos.
+
+5. Regalos y encuentros inesperados
+
+Durante el recorrido pueden aparecer bloques verdes con una
+interrogación azul, situados entre edificios, que representan
+acontecimientos especiales.
+
+Trazar una ruta que pase por estos bloques puede provocar uno de los
+siguientes acontecimientos:
+
+5.1. Regalo sorpresa
+
+El jugador puede encontrar diferentes objetos, entre ellos:
+
+-   Basura, clasificada en la categoría «Etc.» o identificada
+    directamente como basura.
+-   Objetos útiles.
+-   Accesorios para los Globs.
+
+La basura podrá venderse a cambio de Pycoins. La cantidad obtenida
+dependerá del valor del objeto encontrado.
+
+5.2. Paseos de otros Globs
+
+El jugador puede encontrarse con Globs de otros cuidadores que también
+están de paseo.
+
+-   Estos cuidadores serán bots predefinidos.
+-   El jugador podrá observar cómo interactúan sus Globs.
+-   También podrá comprobar si los Globs se llevan bien entre ellos.
+
+4.2.2. Acontecimientos aleatorios durante el recorrido
+
+Además de los acontecimientos marcados en el mapa, durante los paseos
+pueden aparecer elementos inesperados directamente en el suelo.
+
+Estos acontecimientos no estarán señalados previamente y aparecerán de
+manera ocasional.
+
+Entre ellos se encuentran:
+
+-   Basura: objetos que pueden ralentizar al Glob si intenta comérselos.
+-   Regalos en el suelo: objetos que el Glob puede encontrar durante el
+    recorrido.
+
+Influencia de la amistad
+
+La amistad del Glob afecta a su comportamiento durante estos
+acontecimientos:
+
+-   Cuanta más amistad tenga, más rápido detectará los regalos.
+-   Tendrá menos tendencia a confiar en la basura.
+-   Tendrá más probabilidades de encontrar regalos durante el paseo.
+
+------------------------------------------------------------------------
+
+5. ACCESORIOS
+
+Los accesorios permiten personalizar visualmente a los Globs.
+
+Se pueden obtener mediante los regalos encontrados durante los paseos.
+
+5.1. Equipamiento
+
+Cada Glob podrá llevar, como máximo:
+
+-   Un sombrero.
+-   Un accesorio de gafas o collar.
+-   Un traje.
+
+Algunos Globs también podrán equipar accesorios de mano, siempre que su
+diseño les permita sujetarlos.
+
+5.2. Compatibilidad con los Globs
+
+No todos los accesorios serán compatibles con todos los Globs.
+
+La compatibilidad dependerá del diseño base de cada uno.
+
+Ejemplos:
+
+-   Glob Rojo (evolución 1): puede llevar accesorios de mano.
+-   Ducky Glob: no puede llevar determinados sombreros porque su diseño
+    base ya incluye elementos que ocupan esa zona.
+-   Old Glob: presenta una limitación similar con los sombreros.
+
+Los accesorios equipados se mostrarán directamente sobre el Glob y
+servirán para personalizar su apariencia.

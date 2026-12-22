@@ -55,7 +55,8 @@ const PRODUCT_NAMES = {
 };
 
 const XP_REQUIREMENTS = [60, 140, 240, 380, 560, 780];
-const CONTEST_DIFFICULTIES = ['principiante', 'aficionado', 'avanzado', 'experto', 'maestro', 'campeón'];
+// Cinco niveles de competición; los dos últimos premios se consiguen en el Campeonato.
+const CONTEST_DIFFICULTIES = ['novato', 'aprendiz', 'veterano', 'maestro', 'campeonato', 'campeonato'];
 
 function unlockFor(category, index) {
   if (index < 3) return { type: 'starter' };

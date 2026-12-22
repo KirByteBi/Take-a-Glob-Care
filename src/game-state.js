@@ -6,6 +6,37 @@ export const EVOLUTION_THRESHOLDS = [180, 420, 760];
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value));
 
+// Rendimiento máximo (capacidad de paseo) por etapa evolutiva.
+export const STAMINA_CAPS = [60, 90, 120, 150];
+const STARTING_STAMINA = 30;
+
+export function getStaminaCap(glob) {
+  return STAMINA_CAPS[Math.min(STAMINA_CAPS.length - 1, Math.max(0, glob.evolution ?? 0))];
+}
+
+export function addStamina(glob, amount) {
+  const before = glob.stamina ?? STARTING_STAMINA;
+  glob.stamina = Math.min(getStaminaCap(glob), before + amount);
+  return glob.stamina - before;
+}
+
+export function addSwimSkill(glob, amount) {
+  glob.skills = glob.skills ?? { swim: 0 };
+  const before = glob.skills.swim ?? 0;
+  glob.skills.swim = clamp(before + amount);
+  return glob.skills.swim - before;
+}
+
+export function ensureGlobDefaults(glob) {
+  glob.xp = { total: 0, ball: 0, jump: 0, walk: 0, race: 0, swim: 0, battle: 0, ...(glob.xp ?? {}) };
+  glob.skills = { swim: 0, ...(glob.skills ?? {}) };
+  glob.accessories = { hat: null, face: null, body: null, hand: null, ...(glob.accessories ?? {}) };
+  glob.equippedMoves = Array.isArray(glob.equippedMoves) ? glob.equippedMoves : [];
+  if (typeof glob.stamina !== 'number') glob.stamina = STARTING_STAMINA;
+  glob.stamina = Math.min(getStaminaCap(glob), glob.stamina);
+  return glob;
+}
+
 export function createInitialState() {
   return {
     version: 1,
@@ -22,7 +53,10 @@ export function createInitialState() {
       totalCareActions: 0,
       ballsFetched: 0,
       adoptions: 0,
+      walks: 0,
+      ropeSessions: 0,
     },
+    accessories: [],
     purchasableEvolutions: [],
     inventory: {},
     progression: {
@@ -57,7 +91,8 @@ function normalizeState(candidate) {
       unlockCredits: candidate.progression?.unlockCredits && typeof candidate.progression.unlockCredits === 'object' ? candidate.progression.unlockCredits : {},
     },
     daily: { ...fallback.daily, ...(candidate.daily ?? {}) },
-    globs: Array.isArray(candidate.globs) ? candidate.globs : [],
+    accessories: Array.isArray(candidate.accessories) ? candidate.accessories : [],
+    globs: Array.isArray(candidate.globs) ? candidate.globs.map(ensureGlobDefaults) : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
   };
 }
@@ -100,18 +135,17 @@ export function claimDailyPlayReward(state, baseReward) {
   return Math.max(1, Math.round(baseReward * multiplier));
 }
 
-export function completeContest(state, glob, category, difficulty, score, rewards) {
+// score: puntuación propia de la prueba (puntos o, en carreras, una puntuación derivada del tiempo).
+// passed: si el Glob del jugador ha ganado la prueba.
+// relatedCategories: categorías de productos que se desbloquean con esta victoria.
+export function completeContest(state, glob, category, difficulty, score, rewards, { passed = score >= 70, relatedCategories = [] } = {}) {
   const key = `${category}:${difficulty}`;
   const previousBest = Number(state.progression.contestScores[key] ?? 0);
   state.progression.contestScores[key] = Math.max(previousBest, Math.round(score));
-  const passed = score >= 70;
   const firstWin = passed && !state.progression.completedContests.includes(key);
 
   if (firstWin) {
-    const relatedCategories = category === 'disc' ? ['disc', 'ball', 'frisbee']
-      : category === 'jump' ? ['jump', 'rope']
-        : ['care', 'food', 'drink', 'clean'];
-    relatedCategories.forEach((related) => {
+    [category, ...relatedCategories].forEach((related) => {
       const relatedKey = `${related}:${difficulty}`;
       if (!state.progression.completedContests.includes(relatedKey)) state.progression.completedContests.push(relatedKey);
     });
@@ -197,6 +231,7 @@ export function adoptGlob(state, speciesId, name) {
     evolution: 0,
     declinedEvolution: null,
   };
+  ensureGlobDefaults(glob);
 
   state.globs.push(glob);
   state.hasAdopted = true;
@@ -245,6 +280,8 @@ export function addExperience(glob, activity, amount) {
   glob.xp[activity] = (glob.xp[activity] ?? 0) + learnedAmount;
   glob.xp.total += learnedAmount;
   glob.level = Math.min(20, 1 + Math.floor(glob.xp.total / 60));
+  // Las actividades que dan experiencia también mejoran el rendimiento para pasear.
+  addStamina(glob, learnedAmount * 0.08);
   return learnedAmount;
 }
 
@@ -348,7 +385,9 @@ export function purchaseEvolution(state, speciesId, evolutionIndex, name) {
     level: Math.min(20, 1 + Math.floor(startingXp / 60)),
     evolution: evolutionIndex,
     declinedEvolution: null,
+    stamina: STAMINA_CAPS[Math.min(STAMINA_CAPS.length - 1, evolutionIndex)] - 25,
   };
+  ensureGlobDefaults(glob);
 
   state.globs.push(glob);
   state.activeGlobId = glob.id;
