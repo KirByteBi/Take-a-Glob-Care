@@ -38,6 +38,16 @@ import {
   respondsToCue,
   saveState,
   setActiveGlob,
+  HOME_LIMIT,
+  RESIDENCE_LIMIT,
+  getAllGlobs,
+  getNewGlobDestination,
+  storeInResidence,
+  takeFromResidence,
+  abandonGlob,
+  checkNeglect,
+  getRestartOptions,
+  markCared,
 } from './game-state.js';
 import {
   ACCESSORIES,
@@ -204,6 +214,11 @@ function render() {
     renderFirstAdoption();
     return;
   }
+  // Todos sus Globs han muerto y no queda ninguno en la residencia.
+  if (!state.globs.length) {
+    renderRestart();
+    return;
+  }
 
   const activeGlob = getActiveGlob(state);
   app.innerHTML = `
@@ -217,6 +232,7 @@ function render() {
         ${view === 'secondhand' ? renderSecondHandShop() : ''}
         ${view === 'interior' ? renderInteriorShop() : ''}
         ${view === 'adoption' ? renderAdoptionCenter() : ''}
+        ${view === 'residence' ? renderResidence() : ''}
         ${view === 'profile' ? renderProfile(activeGlob) : ''}
       </main>
       ${renderNavigation()}
@@ -254,7 +270,7 @@ function renderCurrency(id, label, active) {
 }
 
 function renderNavigation() {
-  const activeSection = ['shop', 'secondhand', 'interior', 'adoption'].includes(view) ? 'shopping' : view;
+  const activeSection = ['shop', 'secondhand', 'interior', 'adoption', 'residence'].includes(view) ? 'shopping' : view;
   const navItems = [
     ['home', '⌂', 'Hogar'],
     ['shopping', '▣', 'Compras'],
@@ -486,6 +502,7 @@ function renderShoppingHub() {
     { view: 'secondhand', className: 'secondhand', number: '02', title: 'Segunda mano', description: 'Vende los objetos que ya no necesites y recupera PyCoins.', status: 'Abierto' },
     { view: 'interior', className: 'interior', number: '03', title: 'Interiorismo', description: 'Muebles, colores y decoración para convertir la habitación en vuestro hogar.', status: 'Próxima apertura' },
     { view: 'adoption', className: 'breeder', number: '04', title: 'Criadero', description: 'Conoce nuevos Globs y adopta evoluciones que hayas desbloqueado.', status: 'Abierto' },
+    { view: 'residence', className: 'residence', number: '05', title: 'Residencia de Bombot', description: `En casa caben ${HOME_LIMIT} Globs. Bombot cuida aquí de hasta ${RESIDENCE_LIMIT} más.`, status: `${state.residence.length} / ${RESIDENCE_LIMIT} plazas ocupadas` },
   ];
 
   return `
@@ -653,8 +670,70 @@ function renderAdoptionCenter() {
   `;
 }
 
+const FULL_FAMILY_MESSAGE = `Ya tienes ${HOME_LIMIT} Globs en casa y la residencia está llena (${RESIDENCE_LIMIT}). No queda sitio para otro Glob.`;
+
+function farewellMessage(result) {
+  const species = getSpecies(result.glob.speciesId);
+  const kept = result.keptForms.length
+    ? ` Sus formas evolucionadas de ${species.name} te esperan en el Criadero.`
+    : '';
+  return `${result.glob.name} se ha ido. Gracias por todo lo que le has cuidado.${kept}`;
+}
+
+// Despide al Glob elegido (si lo hay) justo antes de adoptar al nuevo, para que nada se pierda si se cancela.
+function applyPendingReplacement(cost, isSameGlob) {
+  if (!modal?.replaceId) return { ok: true, result: null };
+  if (state.currencies.pycoins < cost) return { ok: false, reason: 'pycoins' };
+  // Si otro Glob (no el sustituido) ya ocupa esa adopción, no se despide a nadie.
+  if (getAllGlobs(state).some((glob) => glob.id !== modal.replaceId && isSameGlob(glob))) return { ok: false, reason: 'owned' };
+  const result = abandonGlob(state, modal.replaceId);
+  if (!result.ok) return { ok: false, reason: result.reason };
+  return { ok: true, result };
+}
+
+function announceNewGlob(result) {
+  return result.destination === 'home'
+    ? `${result.glob.name} ya forma parte de tu familia. Cuidadlo bien.`
+    : `En casa ya hay ${HOME_LIMIT} Globs, así que ${result.glob.name} se queda conmigo en la residencia. Ve a buscarlo cuando haya sitio.`;
+}
+
+function renderResidenceGlob(glob, place) {
+  const species = getSpecies(glob.speciesId);
+  const isActive = place === 'home' && glob.id === state.activeGlobId;
+  const moveButton = place === 'home'
+    ? `<button class="secondary-button" data-store-glob="${glob.id}" ${state.globs.length <= 1 || state.residence.length >= RESIDENCE_LIMIT ? 'disabled' : ''}>Dejar en la residencia</button>`
+    : `<button class="primary-button" data-take-glob="${glob.id}" ${state.globs.length >= HOME_LIMIT ? 'disabled' : ''}>Llevar a casa</button>`;
+  // No se puede abandonar al único Glob que hay en casa.
+  const canAbandon = !(place === 'home' && state.globs.length <= 1);
+  const abandonButton = `<button class="text-button danger-link" data-action="abandon-start" data-glob-id="${glob.id}" ${canAbandon ? '' : 'disabled'}>Abandonar</button>`;
+  return `
+    <article class="residence-glob card" style="--species-color:${species.color}">
+      <img src="${getGlobArt(glob)}" alt="${escapeHtml(species.name)}" />
+      <div><h3>${escapeHtml(glob.name)}${isActive ? ' <small>· activo</small>' : ''}</h3><p>${escapeHtml(species.name)} · Nv. ${glob.level}</p></div>
+      <div class="residence-actions">${moveButton}${abandonButton}</div>
+    </article>`;
+}
+
+function renderResidence() {
+  return `
+    <section class="page-stack residence-page">
+      <div class="page-hero contests-hero">
+        <div><span class="eyebrow">Residencia de Bombot</span><h1>Aquí nadie se queda sin mimos.</h1><p>En casa pueden vivir ${HOME_LIMIT} Globs a la vez. Los demás se quedan aquí, hasta ${RESIDENCE_LIMIT}, y Bombot los mantiene comidos, limpios y contentos hasta que vuelvas a por ellos.</p></div>
+        <div class="hero-bombot"><img src="${ASSETS.bombot}" alt="Bombot" /></div>
+      </div>
+      <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
+      <div class="section-heading"><div><span class="eyebrow">En casa</span><h2>${state.globs.length} / ${HOME_LIMIT}</h2></div></div>
+      <div class="residence-grid">${state.globs.map((glob) => renderResidenceGlob(glob, 'home')).join('')}</div>
+      <div class="section-heading"><div><span class="eyebrow">En la residencia</span><h2>${state.residence.length} / ${RESIDENCE_LIMIT}</h2></div></div>
+      <div class="residence-grid">${state.residence.length
+        ? state.residence.map((glob) => renderResidenceGlob(glob, 'residence')).join('')
+        : '<div class="empty-shop card"><span>□</span><h2>La residencia está vacía</h2><p>Cuando tengas más de tres Globs, los que no quepan en casa se quedarán aquí.</p></div>'}</div>
+    </section>
+  `;
+}
+
 function renderAdoptionCard(species) {
-  const owned = state.globs.some((glob) => glob.speciesId === species.id);
+  const owned = getAllGlobs(state).some((glob) => glob.speciesId === species.id);
   const affordable = state.currencies.pycoins >= species.adoptionCost;
   return `
     <article class="adoption-card ${owned ? 'is-owned' : ''}" style="--species-color:${species.color};--species-ink:${species.ink}">
@@ -675,7 +754,7 @@ function renderAdoptionCard(species) {
 
 function renderEvolutionOffer(speciesId, evolutionIndex) {
   const species = getSpecies(speciesId);
-  const owned = state.globs.some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex);
+  const owned = getAllGlobs(state).some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex);
   const price = getEvolutionPrice(speciesId, evolutionIndex);
   return `
     <article class="adoption-card evolution-offer ${owned ? 'is-owned' : ''}" style="--species-color:${species.color};--species-ink:${species.ink}">
@@ -815,7 +894,154 @@ function renderAccessoriesCard(glob) {
     </article>`;
 }
 
+function findAnyGlob(id) {
+  return getAllGlobs(state).find((glob) => glob.id === id) ?? null;
+}
+
+// Aviso dentro del modal de adopción cuando el nuevo Glob sustituye a otro.
+function renderReplaceNote() {
+  const replaced = modal.replaceId ? findAnyGlob(modal.replaceId) : null;
+  return replaced ? `<p class="replace-note">Al confirmar, te despedirás de <strong>${escapeHtml(replaced.name)}</strong> para dejarle sitio. Si cierras esta ventana, no pasará nada.</p>` : '';
+}
+
+function renderReplacePickModal() {
+  const candidates = getAllGlobs(state).filter((glob) => !(state.globs.length <= 1 && state.globs[0]?.id === glob.id));
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
+        <button class="modal-close" data-action="close-modal" aria-label="Cerrar">×</button>
+        <span class="eyebrow">No queda sitio</span><h2 id="modal-title">¿Quieres sustituir a uno?</h2>
+        <p>Ya tienes ${HOME_LIMIT} Globs en casa y ${RESIDENCE_LIMIT} en la residencia. Para que llegue uno nuevo, tendrías que despedirte de otro. Elige a cuál, o cierra para no hacer nada.</p>
+        <div class="replace-list">${candidates.map((glob) => {
+          const species = getSpecies(glob.speciesId);
+          const place = state.globs.some((candidate) => candidate.id === glob.id) ? 'En casa' : 'En la residencia';
+          return `<button class="replace-option" data-action="replace-pick" data-glob-id="${glob.id}"><img src="${getGlobArt(glob)}" alt="" /><span><strong>${escapeHtml(glob.name)}</strong><small>${escapeHtml(species.name)} · Nv. ${glob.level} · ${place}</small></span></button>`;
+        }).join('')}</div>
+      </section>
+    </div>`;
+}
+
+// Tres advertencias antes de perder a un Glob para siempre.
+function renderAbandonModal() {
+  const glob = findAnyGlob(modal.globId);
+  if (!glob) return '';
+  const species = getSpecies(glob.speciesId);
+  const name = escapeHtml(glob.name);
+  const forms = [];
+  for (let form = 1; form <= (glob.evolution ?? 0); form += 1) forms.push(form + 1);
+  const replacing = Boolean(modal.pending);
+  const header = `<span class="modal-warning">!</span><span class="eyebrow">Advertencia ${modal.step} de 3</span>`;
+  let body;
+  let confirm;
+  if (modal.step === 1) {
+    body = `<h2 id="modal-title">¿Seguro que quieres despedirte de ${name}?</h2>
+      <p>${replacing ? `Para que llegue tu nuevo Glob, ${name} tendrá que irse.` : `Si abandonas a ${name}, se irá.`} No volverá: una vez se marche, no hay forma de recuperarlo.</p>`;
+    confirm = '<button class="danger-button" data-action="abandon-next">Continuar</button>';
+  } else if (modal.step === 2) {
+    body = `<h2 id="modal-title">Todo su progreso se perderá</h2>
+      <ul class="loss-list">
+        <li>Nivel ${glob.level} y ${glob.xp.total} XP</li>
+        <li>Su amistad contigo (${Math.round(glob.needs.friendship)} / 100)</li>
+        <li>Natación (${Math.round(glob.skills?.swim ?? 0)}), rendimiento de paseo y movimientos aprendidos</li>
+        <li>Su nombre y su rasgo «${escapeHtml(glob.secondaryTrait ?? '')}»</li>
+      </ul>
+      <p class="kept-note">${forms.length
+        ? `Lo que sí se guarda: sus formas evolucionadas (${forms.map((form) => `forma ${form}`).join(' y ')} de ${escapeHtml(species.name)}) quedarán en el Criadero para que puedas adoptarlas.`
+        : `${name} no había evolucionado, así que no hay formas que guardar.`}</p>`;
+    confirm = '<button class="danger-button" data-action="abandon-next">Lo entiendo, continuar</button>';
+  } else {
+    body = `<h2 id="modal-title">Última advertencia</h2>
+      <p>Escribe <strong>${name}</strong> para confirmar que quieres despedirte de ${name} para siempre.</p>
+      <input id="abandon-name" maxlength="18" autocomplete="off" placeholder="${name}" value="" />`;
+    confirm = `<button class="danger-button" data-action="abandon-confirm">${replacing ? 'Continuar con la adopción' : `Despedirme de ${name}`}</button>`;
+  }
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <section class="modal-card compact-modal abandon-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
+        <div class="abandon-portrait"><img src="${getGlobArt(glob)}" alt="${escapeHtml(species.name)}" /></div>
+        ${header}${body}
+        <div class="modal-actions"><button class="secondary-button" data-action="close-modal">Cancelar</button>${confirm}</div>
+      </section>
+    </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Muerte por descuido                                                  */
+/* ------------------------------------------------------------------ */
+
+let recentDeaths = [];
+
+function describeDeath({ glob, days }) {
+  return `${escapeHtml(glob.name)} pasó ${days} días sin que nadie le diera de comer, de beber, lo limpiara o le hiciera un mimo.`;
+}
+
+function renderDeathModal() {
+  const deaths = modal.deaths ?? [];
+  return `
+    <div class="modal-backdrop" data-action="close-modal">
+      <section class="modal-card compact-modal death-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
+        <div class="death-portraits">${deaths.map(({ glob }) => `<img src="${getGlobArt(glob)}" alt="" />`).join('')}</div>
+        <span class="eyebrow">Un día triste</span>
+        <h2 id="modal-title">${deaths.length === 1 ? `${escapeHtml(deaths[0].glob.name)} se ha ido` : 'Algunos Globs se han ido'}</h2>
+        ${deaths.map((death) => `<p>${describeDeath(death)}</p>`).join('')}
+        <div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>Lo siento mucho. Ya no podemos hacer nada por ${deaths.length === 1 ? 'él' : 'ellos'}, pero sí por los que siguen contigo. Cuídalos cada día, aunque sea un mimo.${modal.broughtHome ? ` ${escapeHtml(modal.broughtHome.name)} vuelve de la residencia para hacerte compañía.` : ''}</p></div></div>
+        ${deaths.some(({ glob }) => (glob.evolution ?? 0) > 0) ? '<p class="kept-note">Sus formas evolucionadas te esperan en el Criadero.</p>' : ''}
+        <div class="modal-actions single-action"><button class="secondary-button" data-action="close-modal">Entendido</button></div>
+      </section>
+    </div>`;
+}
+
+function renderRestart() {
+  const options = getRestartOptions(state);
+  const lost = recentDeaths.length ? recentDeaths : state.memorial.slice(-3).map((entry) => ({ glob: { ...entry, xp: {} }, days: entry.daysNeglected }));
+  const choices = options.species.map(({ id, cost, affordable }) => {
+    const species = getSpecies(id);
+    return `<button class="species-choice restart-choice" data-restart-species="${id}" ${affordable ? '' : 'disabled'} style="--species-color:${species.color};--species-ink:${species.ink}">
+      <span class="choice-art"><img src="${species.art}" alt="" /></span>
+      <span class="choice-copy"><strong>${species.name}</strong><small>${options.mode === 'gift' ? 'Regalo de Bombot' : `${cost} PyCoins`}</small></span>
+    </button>`;
+  }).join('');
+  app.innerHTML = `
+    <main class="onboarding restart-page">
+      <section class="restart-hero">
+        <span class="eyebrow">Tu casa está vacía</span>
+        <h1>No queda ningún Glob.</h1>
+        ${lost.map((death) => `<p>${describeDeath(death)}</p>`).join('')}
+        <div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>${options.mode === 'buy'
+          ? `Sé que duele. Tienes ${state.currencies.pycoins} PyCoins, así que el próximo Glob tendrás que adoptarlo tú. Esta vez, cuídalo cada día.`
+          : 'Sé que duele. No tienes PyCoins suficientes, así que te regalo un Glob. Puedes elegir entre el Verde y el Ducky. Esta vez, cuídalo cada día.'}</p></div></div>
+      </section>
+      <section class="adoption-setup restart-setup">
+        <div class="name-step">
+          <label for="restart-name"><span class="step-number">01</span><span><strong>¿Cómo se llamará?</strong><small>Puedes usar hasta 18 caracteres.</small></span></label>
+          <div class="name-input-wrap"><input id="restart-name" maxlength="18" autocomplete="off" placeholder="Escribe un nombre…" value="" /></div>
+        </div>
+        <div class="setup-heading"><div><span class="step-number">02</span><h2>${options.mode === 'buy' ? 'Adopta a un nuevo Glob' : 'Elige tu regalo'}</h2></div><p>${options.mode === 'buy' ? 'Se paga con tus PyCoins. Al pulsar uno, se adopta.' : 'Gratis, de parte de Bombot. Al pulsar uno, es tuyo.'}</p></div>
+        <div class="species-picker">${choices}</div>
+      </section>
+    </main>`;
+}
+
+function handleNeglect({ announceWarnings = false } = {}) {
+  if (!state.hasAdopted) return;
+  const result = checkNeglect(state);
+  if (result.died.length) {
+    recentDeaths = result.died;
+    if (state.globs.length) modal = { type: 'death', deaths: result.died, broughtHome: result.broughtHome };
+    view = 'home';
+    render();
+    return;
+  }
+  if (announceWarnings && result.warnings.length) {
+    const worst = result.warnings.sort((a, b) => a.left - b.left)[0];
+    setTimeout(() => showBombot(`${worst.glob.name} lleva ${worst.days} días sin cuidados. Dale de comer, de beber, límpialo o hazle un mimo: si sigue así, en unos ${worst.left} días podría morir.`), 900);
+  }
+}
+
 function renderModal() {
+  if (modal.type === 'death') return renderDeathModal();
+  if (modal.type === 'replace-pick') return renderReplacePickModal();
+  if (modal.type === 'abandon') return renderAbandonModal();
   if (modal.type === 'adopt') {
     const species = getSpecies(modal.speciesId);
     return `
@@ -823,7 +1049,7 @@ function renderModal() {
         <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
           <button class="modal-close" data-action="close-modal" aria-label="Cerrar">×</button>
           <div class="modal-art" style="--species-color:${species.color}"><img src="${species.art}" alt="${species.name}" style="filter:${species.artFilter || 'none'}" /></div>
-          <span class="eyebrow">Nueva adopción</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>${species.name} se unirá a tu familia por ${species.adoptionCost} PyCoins.</p>
+          <span class="eyebrow">Nueva adopción</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>${species.name} se unirá a tu familia por ${species.adoptionCost} PyCoins.</p>${renderReplaceNote()}
           <input id="modal-glob-name" maxlength="18" autocomplete="off" placeholder="Nombre de tu Glob" value="" />
           <button class="primary-button full-button" data-action="confirm-adoption" data-species-id="${species.id}"><img src="${ASSETS.currencies.pycoins}" alt="" /> Confirmar por ${species.adoptionCost}</button>
         </section>
@@ -839,7 +1065,7 @@ function renderModal() {
         <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
           <button class="modal-close" data-action="close-modal" aria-label="Cerrar">×</button>
           <div class="modal-art" style="--species-color:${species.color}"><img src="${species.forms[modal.evolutionIndex]}" alt="Forma evolucionada de ${species.name}" /></div>
-          <span class="eyebrow">Evolución independiente</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>Esta forma evolucionada se unirá como un Glob independiente por ${price} PyCoins.</p>
+          <span class="eyebrow">Evolución independiente</span><h2 id="modal-title">¿Cómo se llamará?</h2><p>Esta forma evolucionada se unirá como un Glob independiente por ${price} PyCoins.</p>${renderReplaceNote()}
           <input id="modal-glob-name" maxlength="18" autocomplete="off" placeholder="Nombre de tu Glob" value="" />
           <button class="primary-button full-button" data-action="confirm-evolution-adoption" data-species-id="${species.id}" data-evolution-index="${modal.evolutionIndex}"><img src="${ASSETS.currencies.pycoins}" alt="" /> Confirmar por ${price}</button>
         </section>
@@ -954,6 +1180,7 @@ function reactToFace() {
   if (now - lastFaceRewardAt >= 8_000) {
     lastFaceRewardAt = now;
     changeNeeds(glob, { friendship: 0.8, fun: 0.5 });
+    markCared(glob);
     saveState(state);
   }
 
@@ -1143,6 +1370,7 @@ function useCareItem(item) {
   }
 
   changeNeeds(glob, item.changes);
+  markCared(glob);
   if (item.staminaBoost) addStamina(glob, item.staminaBoost);
   if (item.swimBoost) addSwimSkill(glob, item.swimBoost);
   const evolutionBefore = getEvolutionStatus(glob);
@@ -1188,6 +1416,7 @@ function rewardPetting({ announce = true, intensity = 1 } = {}) {
   lastPetRewardAt = now;
   const glob = getActiveGlob(state);
   changeNeeds(glob, { friendship: 2.2 * intensity, fun: 0.8 * intensity });
+  markCared(glob);
   state.stats.totalCareActions += 1;
   saveState(state);
   createEffects('pet');
@@ -1441,6 +1670,9 @@ app.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && event.target.id === 'glob-name') {
     document.querySelector('[data-action="first-adopt"]')?.click();
   }
+  if (event.key === 'Enter' && event.target.id === 'abandon-name') {
+    document.querySelector('[data-action="abandon-confirm"]')?.click();
+  }
   if (event.key === 'Enter' && event.target.id === 'modal-glob-name') {
     document.querySelector('[data-action="confirm-adoption"], [data-action="confirm-evolution-adoption"]')?.click();
   }
@@ -1460,6 +1692,34 @@ document.addEventListener('visibilitychange', () => {
 });
 
 app.addEventListener('click', (event) => {
+  const restartButton = event.target.closest('[data-restart-species]');
+  if (restartButton) {
+    const input = document.querySelector('#restart-name');
+    const name = input?.value.trim() ?? '';
+    if (!name) {
+      input?.classList.add('has-error');
+      input?.focus();
+      showToast('Escribe primero un nombre para tu nuevo Glob.', '!');
+      return;
+    }
+    const options = getRestartOptions(state);
+    const choice = options.species.find((option) => option.id === restartButton.dataset.restartSpecies);
+    if (!choice?.affordable) return;
+    const result = adoptGlob(state, choice.id, name, { free: options.mode === 'gift' });
+    if (!result.ok) {
+      showToast(result.reason === 'pycoins' ? 'No tienes suficientes PyCoins.' : 'No se ha podido adoptar.', '!');
+      return;
+    }
+    recentDeaths = [];
+    view = 'home';
+    modal = null;
+    render();
+    showBombot(options.mode === 'gift'
+      ? `${result.glob.name} es tuyo. Cuídalo mucho: a partir de ahora depende de ti.`
+      : `${result.glob.name} ya está en casa. Esta vez no te olvides de él.`);
+    return;
+  }
+
   const speciesButton = event.target.closest('[data-species]');
   if (speciesButton) {
     adoptionName = document.querySelector('#glob-name')?.value ?? adoptionName;
@@ -1593,6 +1853,25 @@ app.addEventListener('click', (event) => {
     return;
   }
 
+  const storeButton = event.target.closest('[data-store-glob]');
+  if (storeButton) {
+    const result = storeInResidence(state, storeButton.dataset.storeGlob);
+    if (result.ok) showBombot(`Yo cuidaré de ${result.glob.name} en la residencia. Puedes venir a por él cuando quieras.`);
+    else if (result.reason === 'last') showToast('Tiene que quedar al menos un Glob en casa.', '!');
+    else if (result.reason === 'residence-full') showToast(`La residencia está llena (${RESIDENCE_LIMIT} Globs).`, '!');
+    render();
+    return;
+  }
+
+  const takeButton = event.target.closest('[data-take-glob]');
+  if (takeButton) {
+    const result = takeFromResidence(state, takeButton.dataset.takeGlob);
+    if (result.ok) showBombot(`${result.glob.name} vuelve a casa limpio, comido y con ganas de veros.`);
+    else if (result.reason === 'home-full') showToast(`En casa solo caben ${HOME_LIMIT} Globs. Deja antes a uno en la residencia.`, '!');
+    render();
+    return;
+  }
+
   const openEvolutionAdoption = event.target.closest('[data-open-evolution-adoption]');
   if (openEvolutionAdoption) {
     const speciesId = openEvolutionAdoption.dataset.openEvolutionAdoption;
@@ -1600,6 +1879,11 @@ app.addEventListener('click', (event) => {
     const price = getEvolutionPrice(speciesId, evolutionIndex);
     if (state.currencies.pycoins < price) {
       showToast(`Necesitas ${price - state.currencies.pycoins} PyCoins más.`, '!');
+      return;
+    }
+    if (!getNewGlobDestination(state)) {
+      modal = { type: 'replace-pick', pending: { kind: 'evolution', speciesId, evolutionIndex } };
+      render();
       return;
     }
     modal = { type: 'evolution-adopt', speciesId, evolutionIndex };
@@ -1613,6 +1897,11 @@ app.addEventListener('click', (event) => {
     const species = getSpecies(openAdoption.dataset.openAdoption);
     if (state.currencies.pycoins < species.adoptionCost) {
       showBombot(`Necesitas ${species.adoptionCost - state.currencies.pycoins} PyCoins más. Juega y cuida a tu Glob para conseguirlos.`);
+      return;
+    }
+    if (!getNewGlobDestination(state)) {
+      modal = { type: 'replace-pick', pending: { kind: 'adopt', speciesId: species.id } };
+      render();
       return;
     }
     modal = { type: 'adopt', speciesId: species.id };
@@ -1669,9 +1958,54 @@ app.addEventListener('click', (event) => {
     render();
   }
   if (action === 'close-modal') {
-    if (event.target.closest('[data-modal-body]') && !event.target.closest('.modal-close')) return;
+    // Pinchar dentro de la ventana no la cierra; solo el fondo, la X o un botón «Cancelar».
+    if (actionButton.classList.contains('modal-backdrop') && event.target.closest('[data-modal-body]')) return;
     modal = null;
     render();
+  }
+  if (action === 'abandon-start') {
+    modal = { type: 'abandon', globId: actionButton.dataset.globId, step: 1, pending: null };
+    render();
+  }
+  if (action === 'replace-pick' && modal?.type === 'replace-pick') {
+    modal = { type: 'abandon', globId: actionButton.dataset.globId, step: 1, pending: modal.pending };
+    render();
+  }
+  if (action === 'abandon-next' && modal?.type === 'abandon') {
+    modal = { ...modal, step: Math.min(3, modal.step + 1) };
+    render();
+    setTimeout(() => document.querySelector('#abandon-name')?.focus(), 0);
+  }
+  if (action === 'abandon-confirm' && modal?.type === 'abandon' && modal.step === 3) {
+    const glob = findAnyGlob(modal.globId);
+    const typed = document.querySelector('#abandon-name')?.value.trim().toLowerCase() ?? '';
+    if (!glob) {
+      modal = null;
+      render();
+      return;
+    }
+    if (typed !== glob.name.trim().toLowerCase()) {
+      const input = document.querySelector('#abandon-name');
+      input?.classList.add('has-error');
+      input?.focus();
+      showToast(`Escribe «${glob.name}» para confirmar.`, '!');
+      return;
+    }
+    if (modal.pending) {
+      // Sustitución: todavía no se pierde nada. Se despide al confirmar la adopción del nuevo Glob.
+      const { pending } = modal;
+      modal = pending.kind === 'adopt'
+        ? { type: 'adopt', speciesId: pending.speciesId, replaceId: glob.id }
+        : { type: 'evolution-adopt', speciesId: pending.speciesId, evolutionIndex: pending.evolutionIndex, replaceId: glob.id };
+      render();
+      setTimeout(() => document.querySelector('#modal-glob-name')?.focus(), 0);
+      return;
+    }
+    const result = abandonGlob(state, glob.id);
+    modal = null;
+    render();
+    if (result.ok) showBombot(farewellMessage(result));
+    else if (result.reason === 'last') showToast('Tiene que quedar al menos un Glob en casa.', '!');
   }
   if (action === 'confirm-adoption') {
     const nameInput = document.querySelector('#modal-glob-name');
@@ -1681,14 +2015,22 @@ app.addEventListener('click', (event) => {
       nameInput?.focus();
       return;
     }
+    const adoptSpeciesId = actionButton.dataset.speciesId;
+    const replacement = applyPendingReplacement(getSpecies(adoptSpeciesId).adoptionCost, (glob) => glob.speciesId === adoptSpeciesId);
+    if (!replacement.ok) {
+      showToast(replacement.reason === 'pycoins' ? 'No tienes suficientes PyCoins.' : 'No se ha podido hacer la sustitución.', '!');
+      return;
+    }
     const result = adoptGlob(state, actionButton.dataset.speciesId, name);
     if (result.ok) {
       modal = null;
-      view = 'home';
-      showBombot(`${result.glob.name} ya forma parte de tu familia. Cuidadlo bien.`);
+      view = result.destination === 'home' ? 'home' : 'residence';
+      showBombot(replacement.result ? `${farewellMessage(replacement.result)} ${announceNewGlob(result)}` : announceNewGlob(result));
       render();
     } else if (result.reason === 'pycoins') {
       showToast('No tienes suficientes PyCoins.', '!');
+    } else if (result.reason === 'full') {
+      showBombot(FULL_FAMILY_MESSAGE);
     }
   }
   if (action === 'confirm-evolution-adoption') {
@@ -1699,14 +2041,26 @@ app.addEventListener('click', (event) => {
       nameInput?.focus();
       return;
     }
-    const result = purchaseEvolution(state, actionButton.dataset.speciesId, Number(actionButton.dataset.evolutionIndex), name);
+    const evolutionIndex = Number(actionButton.dataset.evolutionIndex);
+    const evolutionSpeciesId = actionButton.dataset.speciesId;
+    const replacement = applyPendingReplacement(
+      getEvolutionPrice(evolutionSpeciesId, evolutionIndex),
+      (glob) => glob.speciesId === evolutionSpeciesId && glob.evolution === evolutionIndex,
+    );
+    if (!replacement.ok) {
+      showToast(replacement.reason === 'pycoins' ? 'No tienes suficientes PyCoins.' : 'No se ha podido hacer la sustitución.', '!');
+      return;
+    }
+    const result = purchaseEvolution(state, actionButton.dataset.speciesId, evolutionIndex, name);
     if (result.ok) {
       modal = null;
-      view = 'home';
+      view = result.destination === 'home' ? 'home' : 'residence';
       render();
-      showToast(`${result.glob.name} ya está en casa.`, '♡');
+      showBombot(replacement.result ? `${farewellMessage(replacement.result)} ${announceNewGlob(result)}` : announceNewGlob(result));
     } else if (result.reason === 'pycoins') {
       showToast('No tienes suficientes PyCoins.', '!');
+    } else if (result.reason === 'full') {
+      showBombot(FULL_FAMILY_MESSAGE);
     }
   }
   if (action === 'reset-save') {
@@ -1730,6 +2084,9 @@ setInterval(() => {
   if (!state.hasAdopted || actionLocked) return;
   const elapsed = applyTimeDecay(state);
   if (elapsed > 0) saveState(state);
+  // No se interrumpe una actividad en curso.
+  if (!document.querySelector('.game-overlay')) handleNeglect();
 }, 30_000);
 
 render();
+handleNeglect({ announceWarnings: true });

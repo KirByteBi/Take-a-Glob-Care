@@ -1,10 +1,156 @@
-import { getSpecies } from './game-data.js';
+import { SPECIES, getSpecies } from './game-data.js';
 
 const SAVE_KEY = 'take-a-glob-care:save-v1';
+const DAY_MS = 86_400_000;
+// A partir de estos días sin cuidados, Bombot avisa al abrir el juego.
+export const NEGLECT_WARNING_DAYS = 7;
+// Si se queda sin Globs y no le llegan las PyCoins, Bombot regala uno de estas familias.
+export const GIFT_SPECIES = ['green', 'yellow'];
+
+/* ------------------------------------------------------------------ */
+/* Descuido y muerte                                                   */
+/* ------------------------------------------------------------------ */
+
+// Cuidar = darle de comer, de beber, limpiarlo o hacerle mimos.
+export function markCared(glob, now = Date.now()) {
+  glob.lastCaredAt = now;
+}
+
+export function getNeglectDays(glob, now = Date.now()) {
+  return Math.max(0, (now - (glob.lastCaredAt ?? now)) / DAY_MS);
+}
+
+export function getNeglectLimit(glob) {
+  return getSpecies(glob.speciesId).neglectDays ?? 18;
+}
+
+// Revisa los Globs de casa (los de la residencia los cuida Bombot y no corren peligro).
+// Los que superan sus días sin cuidados mueren: se quitan de casa, quedan en el recuerdo
+// y sus formas evolucionadas se guardan en el Criadero.
+export function checkNeglect(state, now = Date.now()) {
+  const died = [];
+  const warnings = [];
+  state.globs.forEach((glob) => {
+    const days = getNeglectDays(glob, now);
+    if (days >= getNeglectLimit(glob)) died.push({ glob, days: Math.floor(days) });
+    else if (days >= NEGLECT_WARNING_DAYS) warnings.push({ glob, days: Math.floor(days), left: Math.max(1, Math.ceil(getNeglectLimit(glob) - days)) });
+  });
+  if (!died.length) return { died, warnings, broughtHome: null };
+
+  died.forEach(({ glob, days }) => {
+    for (let form = 1; form <= (glob.evolution ?? 0); form += 1) {
+      const key = `${glob.speciesId}:${form}`;
+      if (!state.purchasableEvolutions.includes(key)) state.purchasableEvolutions.push(key);
+    }
+    state.memorial.push({ name: glob.name, speciesId: glob.speciesId, evolution: glob.evolution ?? 0, level: glob.level, adoptedAt: glob.adoptedAt, diedAt: now, daysNeglected: days });
+  });
+  const deadIds = new Set(died.map(({ glob }) => glob.id));
+  state.globs = state.globs.filter((glob) => !deadIds.has(glob.id));
+
+  // Si la casa se queda vacía pero hay alguien en la residencia, vuelve a casa.
+  let broughtHome = null;
+  if (!state.globs.length && state.residence.length) {
+    broughtHome = state.residence.shift();
+    broughtHome.lastCaredAt = now;
+    state.globs.push(broughtHome);
+  }
+  if (!state.globs.some((glob) => glob.id === state.activeGlobId)) state.activeGlobId = state.globs[0]?.id ?? null;
+  saveState(state);
+  return { died, warnings, broughtHome };
+}
+
+// Cuando no queda ningún Glob: si tiene PyCoins para alguno, debe comprarlo (como castigo);
+// si no, Bombot le regala uno a elegir entre el Verde y el Ducky.
+export function getRestartOptions(state) {
+  const cheapest = Math.min(...SPECIES.map((species) => species.adoptionCost));
+  if (state.currencies.pycoins >= cheapest) {
+    return { mode: 'buy', species: SPECIES.map((species) => ({ id: species.id, cost: species.adoptionCost, affordable: state.currencies.pycoins >= species.adoptionCost })) };
+  }
+  return { mode: 'gift', species: GIFT_SPECIES.map((id) => ({ id, cost: 0, affordable: true })) };
+}
 const MAX_OFFLINE_HOURS = 8;
 export const EVOLUTION_THRESHOLDS = [180, 420, 760];
 
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value));
+
+// Solo puede haber 3 Globs en casa a la vez. Hasta 7 más se quedan en la residencia de Bombot.
+export const HOME_LIMIT = 3;
+export const RESIDENCE_LIMIT = 7;
+
+export function getAllGlobs(state) {
+  return [...state.globs, ...(state.residence ?? [])];
+}
+
+// Dónde iría un Glob nuevo: a casa si hay sitio, si no a la residencia, o a ningún sitio.
+export function getNewGlobDestination(state) {
+  if (state.globs.length < HOME_LIMIT) return 'home';
+  if ((state.residence ?? []).length < RESIDENCE_LIMIT) return 'residence';
+  return null;
+}
+
+function placeNewGlob(state, glob, destination) {
+  if (destination === 'home') {
+    state.globs.push(glob);
+    state.activeGlobId = glob.id;
+  } else {
+    state.residence.push(glob);
+  }
+}
+
+// Deja un Glob de casa en la residencia. Siempre debe quedar al menos uno en casa.
+export function storeInResidence(state, id) {
+  const glob = state.globs.find((candidate) => candidate.id === id);
+  if (!glob) return { ok: false, reason: 'missing' };
+  if (state.globs.length <= 1) return { ok: false, reason: 'last' };
+  if (state.residence.length >= RESIDENCE_LIMIT) return { ok: false, reason: 'residence-full' };
+  state.globs = state.globs.filter((candidate) => candidate.id !== id);
+  state.residence.push(glob);
+  if (state.activeGlobId === id) state.activeGlobId = state.globs[0].id;
+  saveState(state);
+  return { ok: true, glob };
+}
+
+// Despide a un Glob para siempre (abandono o sustitución). Su progreso se pierde, pero las formas
+// evolucionadas que llegó a alcanzar quedan guardadas en el Criadero para poder adoptarlas de nuevo.
+// No se permite dejar la casa vacía.
+export function abandonGlob(state, id) {
+  const atHome = state.globs.some((glob) => glob.id === id);
+  const glob = atHome ? state.globs.find((candidate) => candidate.id === id) : state.residence.find((candidate) => candidate.id === id);
+  if (!glob) return { ok: false, reason: 'missing' };
+  if (atHome && state.globs.length <= 1) return { ok: false, reason: 'last' };
+
+  const keptForms = [];
+  for (let form = 1; form <= (glob.evolution ?? 0); form += 1) {
+    const key = `${glob.speciesId}:${form}`;
+    if (!state.purchasableEvolutions.includes(key)) state.purchasableEvolutions.push(key);
+    keptForms.push(form);
+  }
+
+  if (atHome) {
+    state.globs = state.globs.filter((candidate) => candidate.id !== id);
+    if (state.activeGlobId === id) state.activeGlobId = state.globs[0].id;
+  } else {
+    state.residence = state.residence.filter((candidate) => candidate.id !== id);
+  }
+  saveState(state);
+  return { ok: true, glob, keptForms };
+}
+
+// Recoge un Glob de la residencia. Bombot lo ha tenido bien cuidado mientras estaba allí.
+export function takeFromResidence(state, id) {
+  const glob = state.residence.find((candidate) => candidate.id === id);
+  if (!glob) return { ok: false, reason: 'missing' };
+  if (state.globs.length >= HOME_LIMIT) return { ok: false, reason: 'home-full' };
+  state.residence = state.residence.filter((candidate) => candidate.id !== id);
+  ['food', 'water', 'clean', 'fun'].forEach((need) => {
+    glob.needs[need] = Math.max(glob.needs[need] ?? 0, 90);
+  });
+  markCared(glob);
+  state.globs.push(glob);
+  state.activeGlobId = glob.id;
+  saveState(state);
+  return { ok: true, glob };
+}
 
 // Rendimiento máximo (capacidad de paseo) por etapa evolutiva.
 export const STAMINA_CAPS = [60, 90, 120, 150];
@@ -33,6 +179,8 @@ export function ensureGlobDefaults(glob) {
   glob.accessories = { hat: null, face: null, body: null, hand: null, ...(glob.accessories ?? {}) };
   glob.equippedMoves = Array.isArray(glob.equippedMoves) ? glob.equippedMoves : [];
   if (typeof glob.stamina !== 'number') glob.stamina = STARTING_STAMINA;
+  // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
+  if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();
   glob.stamina = Math.min(getStaminaCap(glob), glob.stamina);
   return glob;
 }
@@ -57,6 +205,8 @@ export function createInitialState() {
       ropeSessions: 0,
     },
     accessories: [],
+    residence: [],
+    memorial: [],
     purchasableEvolutions: [],
     inventory: {},
     progression: {
@@ -93,14 +243,27 @@ function normalizeState(candidate) {
     daily: { ...fallback.daily, ...(candidate.daily ?? {}) },
     accessories: Array.isArray(candidate.accessories) ? candidate.accessories : [],
     globs: Array.isArray(candidate.globs) ? candidate.globs.map(ensureGlobDefaults) : [],
+    residence: Array.isArray(candidate.residence) ? candidate.residence.map(ensureGlobDefaults) : [],
+    memorial: Array.isArray(candidate.memorial) ? candidate.memorial : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
   };
+}
+
+// Partidas antiguas: si había más de 3 Globs en casa, los que sobran pasan a la residencia.
+// Se mantiene en casa al Glob activo. Nunca se borra ningún Glob, aunque la residencia supere su límite.
+function moveOverflowToResidence(state) {
+  if (state.globs.length <= HOME_LIMIT) return state;
+  const active = state.globs.find((glob) => glob.id === state.activeGlobId) ?? state.globs[0];
+  const others = state.globs.filter((glob) => glob !== active);
+  state.globs = [active, ...others.slice(0, HOME_LIMIT - 1)];
+  state.residence = [...state.residence, ...others.slice(HOME_LIMIT - 1)];
+  return state;
 }
 
 export function loadState() {
   try {
     const saved = localStorage.getItem(SAVE_KEY);
-    return saved ? normalizeState(JSON.parse(saved)) : createInitialState();
+    return saved ? moveOverflowToResidence(normalizeState(JSON.parse(saved))) : createInitialState();
   } catch (error) {
     console.warn('No se pudo cargar la partida guardada.', error);
     return createInitialState();
@@ -192,19 +355,24 @@ export function applyTimeDecay(state, now = Date.now()) {
   return elapsedHours;
 }
 
-export function adoptGlob(state, speciesId, name) {
+// free: adopción regalada por Bombot cuando el jugador se ha quedado sin Globs y sin PyCoins.
+export function adoptGlob(state, speciesId, name, { free = false } = {}) {
   const species = getSpecies(speciesId);
   const isFirst = !state.hasAdopted;
+  const charged = !isFirst && !free;
 
-  if (!isFirst && state.currencies.pycoins < species.adoptionCost) {
+  if (charged && state.currencies.pycoins < species.adoptionCost) {
     return { ok: false, reason: 'pycoins' };
   }
 
-  if (state.globs.some((glob) => glob.speciesId === speciesId)) {
+  if (getAllGlobs(state).some((glob) => glob.speciesId === speciesId)) {
     return { ok: false, reason: 'owned' };
   }
 
-  if (!isFirst) state.currencies.pycoins -= species.adoptionCost;
+  const destination = getNewGlobDestination(state);
+  if (!destination) return { ok: false, reason: 'full' };
+
+  if (charged) state.currencies.pycoins -= species.adoptionCost;
 
   const secondaryTrait = species.secondaryTraits[Math.floor(Math.random() * species.secondaryTraits.length)];
   const id = `${speciesId}-${Date.now().toString(36)}`;
@@ -233,9 +401,8 @@ export function adoptGlob(state, speciesId, name) {
   };
   ensureGlobDefaults(glob);
 
-  state.globs.push(glob);
+  placeNewGlob(state, glob, destination);
   state.hasAdopted = true;
-  state.activeGlobId = id;
   state.stats.adoptions += 1;
 
   if (isFirst) {
@@ -248,7 +415,7 @@ export function adoptGlob(state, speciesId, name) {
     state.inventory['green-ball'] = 1;
   }
   saveState(state);
-  return { ok: true, glob, isFirst };
+  return { ok: true, glob, isFirst, destination };
 }
 
 export function getActiveGlob(state) {
@@ -364,9 +531,11 @@ export function purchaseEvolution(state, speciesId, evolutionIndex, name) {
   if (!state.purchasableEvolutions.includes(key) || !species.forms[evolutionIndex]) {
     return { ok: false, reason: 'locked' };
   }
-  if (state.globs.some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex)) {
+  if (getAllGlobs(state).some((glob) => glob.speciesId === speciesId && glob.evolution === evolutionIndex)) {
     return { ok: false, reason: 'owned' };
   }
+  const destination = getNewGlobDestination(state);
+  if (!destination) return { ok: false, reason: 'full' };
 
   const cost = getEvolutionPrice(speciesId, evolutionIndex);
   if (state.currencies.pycoins < cost) return { ok: false, reason: 'pycoins', cost };
@@ -389,11 +558,10 @@ export function purchaseEvolution(state, speciesId, evolutionIndex, name) {
   };
   ensureGlobDefaults(glob);
 
-  state.globs.push(glob);
-  state.activeGlobId = glob.id;
+  placeNewGlob(state, glob, destination);
   state.stats.adoptions += 1;
   saveState(state);
-  return { ok: true, glob, cost };
+  return { ok: true, glob, cost, destination };
 }
 
 export function respondsToCue(glob, randomValue = Math.random()) {

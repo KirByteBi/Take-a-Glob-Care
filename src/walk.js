@@ -14,6 +14,7 @@ import {
   getBotGlob,
   getBotGlobReaction,
   getCaretakerObservations,
+  getCaretakerTitle,
   getGlobCompatibility,
   pickRandomBot,
 } from './world-data.js';
@@ -43,14 +44,14 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 /* ------------------------------------------------------------------ */
 
 export async function openBotConversation(env, bot) {
-  const ui = openOverlay({ title: `Cuidador: ${bot.name}`, eyebrow: 'Cuidadores', onClosed: env.onClosed });
+  const ui = openOverlay({ title: `${getCaretakerTitle(bot)}: ${bot.name}`, eyebrow: 'Cuidadores', onClosed: env.onClosed });
   const glob = env.getGlob();
   const botGlob = getBotGlob(bot, env.state);
   const species = getSpecies(botGlob.speciesId);
   for (;;) {
     if (ui.closed) return;
     const dialogue = getBotDialogue(bot, glob);
-    const observations = getCaretakerObservations(glob);
+    const observations = getCaretakerObservations(glob, bot);
     const choice = await showScreen(ui, `
       <div class="bot-talk">
         <div class="bot-glob" style="--species-color:${species.color}">${renderGlobFigure(botGlob)}<small>${escapeHtml(botGlob.name)} · ${escapeHtml(species.name)} · forma ${botGlob.evolution + 1}</small></div>
@@ -565,7 +566,7 @@ async function runWalk(env, ui, glob, map, route) {
           <div class="gift-box"><img src="${gift.art}" alt="" /><div><strong>${escapeHtml(gift.name)}</strong><p>${escapeHtml(gift.text)}</p></div></div>`,
         [{ id: 'ok', label: 'Guardar' }]);
       } else {
-        const bot = pickRandomBot();
+        const bot = pickRandomBot([], { state, glob });
         const botGlob = getBotGlob(bot, state);
         const compatibility = getGlobCompatibility(glob, botGlob);
         if (compatibility.id === 'great') changeNeeds(glob, { friendship: 1.2, fun: 6 });
@@ -598,14 +599,14 @@ async function runWalk(env, ui, glob, map, route) {
 
     if (place.type === 'park') {
       place.done = true;
-      const bot = pickRandomBot();
+      const bot = pickRandomBot([], { state, glob });
       const botGlob = getBotGlob(bot, state);
       const dialogue = getBotDialogue(bot, glob);
       const hasFrisbee = ITEM_CATALOG.some((item) => item.category === 'frisbee' && (state.inventory[item.id] ?? 0) > 0);
       const { id } = await dialog(`<span class="eyebrow">Parque</span><h3>Te encuentras con ${escapeHtml(bot.name)}</h3>
         <div class="meeting"><div>${renderGlobFigure(glob)}</div><span class="meeting-badge ok">${escapeHtml(botGlob.name)}</span><div>${renderGlobFigure(botGlob)}</div></div>
         <p><strong>${escapeHtml(bot.name)}:</strong> ${escapeHtml(dialogue.greeting)}</p>
-        <p>${escapeHtml(getCaretakerObservations(glob)[0])}</p>
+        <p>${escapeHtml(dialogue.observation)}</p>
         <p class="is-tip"><strong>Consejo:</strong> ${escapeHtml(dialogue.tip)}</p>`,
       [{ id: 'play', label: hasFrisbee ? 'Jugar con el frisbee' : 'Jugar un rato' }, { id: 'skip', label: 'Seguir', primary: false }]);
       if (id === 'play') {

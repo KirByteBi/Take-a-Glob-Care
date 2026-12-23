@@ -24,15 +24,37 @@ export function loadImage(src) {
   return imageCache.get(src);
 }
 
-// Posiciones (en % de la ilustración cuadrada del Glob) derivadas de la zona de la cara.
+// Puntos medidos en cada ilustración (en % del lienzo cuadrado de 1080 px):
+// headX/headTop: centro y borde superior de donde se apoya un sombrero.
+// eyesX/eyesY: centro de las gafas (algo por encima del centro de los ojos).
+const ART_ANCHORS = {
+  green: { headX: 50, headTop: 37, eyesX: 41, eyesY: 53 },
+  red: { headX: 51, headTop: 37, eyesX: 41, eyesY: 53 },
+  // Ducky ya lleva chistera: los adornos pequeños se apoyan encima de ella.
+  yellow: { headX: 33, headTop: 10, eyesX: 41, eyesY: 52 },
+  black: { headX: 52, headTop: 38, eyesX: 42, eyesY: 54 },
+  // Azul: encima de la pastilla de jabón.
+  blue: { headX: 42, headTop: 20, eyesX: 37, eyesY: 52 },
+  // Blanco: sobre el cuerpo, a la izquierda del palo de los globos.
+  white: { headX: 37, headTop: 51, eyesX: 40, eyesY: 60 },
+  gray: { headX: 42, headTop: 38, eyesX: 43, eyesY: 54 },
+  // Rosa: sobre la diadema de los cascos.
+  pink: { headX: 40, headTop: 35, eyesX: 40, eyesY: 53 },
+};
+
+// El SVG de los sombreros deja ~18 % libre abajo; se compensa para que apoyen sobre la cabeza.
+const HAT_HEIGHT = 26;
+const HAT_SINK = 6;
+
 function getAnchors(species) {
   const left = parseFloat(species.faceZone.left);
   const top = parseFloat(species.faceZone.top);
   const width = parseFloat(species.faceZone.width);
   const height = parseFloat(species.faceZone.height);
+  const art = ART_ANCHORS[species.id] ?? { headX: 50, headTop: top - 12, eyesX: left + width * 0.32, eyesY: top + height * 0.16 };
   return {
-    hat: { left: 50, bottom: 100 - (top - 15), width: 38, height: 26 },
-    glasses: { centerX: left + width * 0.32, centerY: top + height * 0.16, width: 36, height: 25 },
+    hat: { left: art.headX, bottom: 100 - (art.headTop + HAT_SINK), width: 38, height: HAT_HEIGHT },
+    glasses: { centerX: art.eyesX, centerY: art.eyesY, width: 36, height: 25 },
     necklace: { centerX: 50, centerY: Math.min(90, top + height + 4), width: 52, height: 20 },
     body: { left: 9, top: 60, width: 82, height: 36 },
     hand: { left: 0, top: 38, width: 24, height: 34 },

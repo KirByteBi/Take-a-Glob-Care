@@ -1,6 +1,7 @@
 import { ASSETS, getSpecies } from './game-data.js';
 import { canPerform } from './game-state.js';
 import {
+  BOMBOT,
   BOTS,
   COMPETITION_LEVELS,
   getBotGlob,
@@ -26,13 +27,20 @@ import {
 
 const WORLD = 80;
 
+const CHAMPIONSHIP_INDEX = COMPETITION_LEVELS.length - 1;
+
+// En el Campeonato, Bombot deja de presentar y compite con su Glob (siempre en su última forma).
 function pickRivals(count, levelIndex, state) {
   const shuffled = [...BOTS].sort(() => Math.random() - 0.5).slice(0, count);
-  return shuffled.map((bot) => {
+  const rivals = shuffled.map((bot) => {
     const glob = getBotGlob(bot, state);
     const strength = clamp(0.3 + levelIndex * 0.13 + glob.evolution * 0.02 + rand(-0.05, 0.07), 0.2, 0.97);
     return { bot, glob, strength };
   });
+  if (levelIndex === CHAMPIONSHIP_INDEX) {
+    rivals[0] = { bot: BOMBOT, glob: getBotGlob(BOMBOT, state, 3), strength: 0.97 };
+  }
+  return rivals;
 }
 
 function bombotSays(text) {
@@ -46,13 +54,14 @@ function rivalList(rivals) {
 
 function bombotVerdict(glob, won, extra = '') {
   const notes = [];
-  if (glob.needs.friendship < 30) notes.push('Con más amistad responderíais mejor como equipo.');
+  // Bombot nunca critica: si algo no fue bien, consuela y anima.
+  if (glob.needs.friendship < 30) notes.push('Os estáis conociendo todavía; cada día haréis mejor equipo.');
   const care = (glob.needs.food + glob.needs.water + glob.needs.clean + glob.needs.fun) / 4;
-  if (care < 50) notes.push('Se le notaba algo descuidado. Los cuidados también cuentan.');
+  if (care < 50) notes.push('Se le veía algo cansado. Unos mimos en casa y la próxima irá todavía mejor.');
   else if (care >= 80) notes.push('Se nota que está muy bien cuidado.');
   const opening = won
     ? `¡Qué actuación de ${escapeHtml(glob.name)}! Habéis sido los mejores de esta prueba.`
-    : `${escapeHtml(glob.name)} lo ha dado todo, pero esta vez ha ganado otro participante.`;
+    : `${escapeHtml(glob.name)} lo ha dado todo y eso es lo que cuenta. ¡La próxima es vuestra!`;
   return `${opening} ${extra} ${notes.join(' ')}`.trim();
 }
 
@@ -905,7 +914,9 @@ export async function startCompetition(env, competitionId, levelIndex) {
     const rivalCount = competition.id === 'battle' ? 1 : 3;
     const rivals = pickRivals(rivalCount, levelIndex, env.state);
     const intro = await showScreen(ui, `
-      ${bombotSays(`Bienvenidos a ${competition.name}, categoría ${level.label}. Yo seré vuestro presentador. ${escapeHtml(competition.description)}`)}
+      ${bombotSays(levelIndex === CHAMPIONSHIP_INDEX
+        ? `¡Bienvenidos al Campeonato de ${competition.name}! Hoy no solo presento: mi Glob y yo también competimos. Dadlo todo. ${escapeHtml(competition.description)}`
+        : `Bienvenidos a ${competition.name}, categoría ${level.label}. Yo seré vuestro presentador. ${escapeHtml(competition.description)}`)}
       <h3 class="game-subtitle">Participantes</h3>
       <div class="rival-list"><div class="rival-chip is-player"><img src="${getGlobArt(glob)}" alt="" /><span><strong>${escapeHtml(glob.name)}</strong><small>Tú</small></span></div></div>
       ${rivalList(rivals)}

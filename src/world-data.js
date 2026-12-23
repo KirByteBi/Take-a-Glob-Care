@@ -72,6 +72,10 @@ const FAMILY_ACTIVITY_BONUS = {
   green: { ball: 0.02, race: 0.02, battle: 0.02, swim: 0.02 },
   yellow: { swim: 0.08, walk: 0.03 },
   black: { battle: 0.05, race: -0.02 },
+  blue: { swim: 0.07, race: -0.03 },
+  white: { walk: 0.08, ball: 0.04, race: 0.02 },
+  gray: { battle: 0.06, race: 0.02 },
+  pink: { ball: 0.03, battle: 0.03, race: 0.03 },
 };
 
 export function getPerformance(glob, activity) {
@@ -88,16 +92,49 @@ export function getPerformance(glob, activity) {
 /* Cuidadores controlados por el juego                                 */
 /* ------------------------------------------------------------------ */
 
+// Cuidadores del barrio. El nombre «Glob de …» es provisional.
+// gender: 'f' | 'm' (para «cuidadora» / «cuidador»).
+// names: nombre en otros idiomas, para una futura traducción.
 export const BOTS = [
-  { id: 'lia', name: 'Lía', speciesId: 'green', globName: 'Musgo', baseEvolution: 1, color: '#45bf7f', style: 'amable' },
-  { id: 'tomas', name: 'Tomás', speciesId: 'red', globName: 'Chispa', baseEvolution: 1, color: '#ff6575', style: 'competitivo' },
-  { id: 'nora', name: 'Nora', speciesId: 'yellow', globName: 'Cuacky', baseEvolution: 0, color: '#f4cf4f', style: 'despreocupada' },
-  { id: 'oscar', name: 'Óscar', speciesId: 'black', globName: 'Nebulosa', baseEvolution: 1, color: '#55515f', style: 'misterioso' },
-  { id: 'irene', name: 'Irene', speciesId: 'green', globName: 'Brote', baseEvolution: 2, color: '#31d878', style: 'veterana' },
-  { id: 'marcos', name: 'Marcos', speciesId: 'red', globName: 'Brasa', baseEvolution: 2, color: '#ff6575', style: 'entrenador' },
-  { id: 'valeria', name: 'Valeria', speciesId: 'black', globName: 'Cometa', baseEvolution: 2, color: '#1f2128', style: 'campeona' },
-  { id: 'pablo', name: 'Pablo', speciesId: 'yellow', globName: 'Dorado', baseEvolution: 1, color: '#ffd64a', style: 'bromista' },
-];
+  { id: 'mash', name: 'Mash', gender: 'm', speciesId: 'green', baseEvolution: 1, style: 'amable' },
+  { id: 'brik', name: 'Brik', gender: 'm', speciesId: 'pink', baseEvolution: 1, style: 'competitivo' },
+  { id: 'pyce', name: 'Pyce', gender: 'm', speciesId: 'blue', baseEvolution: 1, style: 'despreocupado' },
+  // Inspirada en NOeye. El «NO» va siempre en mayúsculas: es su proverbio.
+  // Su familia está pendiente de confirmar.
+  { id: 'noelia', name: 'NOelia', gender: 'f', names: { en: 'NOelle', fr: 'NOëlle' }, speciesId: 'gray', baseEvolution: 2, style: 'cruel' },
+  // Referencias a usuarios de Discord y Roblox.
+  { id: 'mika', name: 'Mika', gender: 'f', speciesId: 'yellow', baseEvolution: 1, style: 'neutral' },
+  { id: 'moonlight', name: 'Moonlight', gender: 'f', speciesId: 'white', baseEvolution: 1, style: 'neutral' },
+  { id: 'cred', name: 'Cred', gender: 'm', speciesId: 'black', baseEvolution: 1, style: 'neutral' },
+  { id: 'juser', name: 'Juser', gender: 'm', speciesId: 'gray', baseEvolution: 1, style: 'neutral' },
+  { id: 'vicapel', name: 'Vicapel', gender: 'm', speciesId: 'green', baseEvolution: 2, style: 'neutral' },
+].map((bot) => ({ ...bot, globName: `Glob de ${bot.name}` }));
+
+// Bombot no pasea por el barrio como los demás: compite en el Campeonato y solo aparece en los
+// paseos si tu Glob destaca en algo o si ya has llegado a algún Campeonato.
+// Puede llevar un Glob Verde, Azul o Negro: se elige cada vez que aparece.
+const BOMBOT_SPECIES = ['green', 'blue', 'black'];
+export const BOMBOT = { id: 'bombot', name: 'Bombot', gender: 'm', speciesId: 'green', speciesOptions: BOMBOT_SPECIES, baseEvolution: 3, style: 'bombot', globName: 'Glob de Bombot', isBombot: true };
+
+export function getCaretakerTitle(bot) {
+  return bot.gender === 'f' ? 'Cuidadora' : 'Cuidador';
+}
+
+// Ha llegado a un Campeonato: tiene abierto (o ganado) el nivel Campeonato de alguna competición.
+export function hasReachedChampionship(state) {
+  return (state?.progression?.completedContests ?? []).some((key) => key.endsWith(':maestro') || key.endsWith(':campeonato'));
+}
+
+// Destaca en algo: mucha experiencia en una actividad o natación casi completa.
+export function isExceptionalGlob(glob) {
+  const xp = glob?.xp ?? {};
+  return ['ball', 'jump', 'walk', 'race', 'battle', 'swim'].some((activity) => (xp[activity] ?? 0) >= 300)
+    || (glob?.skills?.swim ?? 0) >= 80;
+}
+
+export function canMeetBombot(state, glob) {
+  return hasReachedChampionship(state) || isExceptionalGlob(glob);
+}
 
 const BOT_TIPS = [
   'En las piscinas puedes enseñar a nadar a tu Glob. Lo necesitará en las carreras de obstáculos más difíciles.',
@@ -112,26 +149,52 @@ const BOT_TIPS = [
   'Las piscinas no siempre están abiertas. Cuando desaparecen, tardan unos días en volver.',
 ];
 
+// Tres tonos: genéricos (amables), Bombot (consuela, nunca critica) y NOelia (la demonia).
 const BOT_STYLE_LINES = {
-  amable: ['¡Hola! Qué alegría veros por aquí.', 'Musgo y yo venimos cada día a pasear.'],
-  competitivo: ['¿Vienes a entrenar? Chispa no pierde una carrera.', 'Te veo en la próxima competición.'],
-  despreocupada: ['Hoy hace un día perfecto para no hacer nada.', 'Cuacky ha encontrado otra moneda brillante.'],
-  misterioso: ['Nebulosa ha estado inquieta toda la mañana...', 'Un Glob Negro necesita paciencia. Mucha.'],
-  veterana: ['Llevo años cuidando Globs. Te daré un consejo.', 'Brote ya ha visto de todo.'],
-  entrenador: ['El entrenamiento diario marca la diferencia.', 'Brasa y yo entrenamos antes del amanecer.'],
-  campeona: ['Nos vemos en el Campeonato.', 'Cometa ganó el último torneo. Te esperamos.'],
-  bromista: ['¿Sabías que los Ducky Globs flotan sin esfuerzo? ¡Cuac!', 'Dorado se ha comido mi bocadillo otra vez.'],
+  amable: ['¡Hola! Qué alegría veros por aquí.', 'Salimos a pasear cada día. ¿Os apuntáis otro rato?'],
+  competitivo: ['¿Vienes a entrenar? Mi Glob no pierde una carrera.', 'Te veo en la próxima competición.'],
+  despreocupado: ['Hoy hace un día perfecto para no hacer nada.', 'Mi Glob ha encontrado otra moneda brillante.'],
+  neutral: ['¡Hola! Buen día para pasear.', '¿Qué tal va todo? Nosotros dando una vuelta.', 'Me alegra encontraros por aquí.'],
+  cruel: ['¿Qué quieres?', 'NO. Hoy no tengo ganas de charlar... Bueno, vale. Rápido.', 'Ah, eres tú. A ver cómo tienes a tu Glob.'],
+  bombot: ['¡Qué alegría encontraros! He oído hablar muy bien de vosotros.', 'Pocos Globs llegan tan lejos. Estoy orgulloso de veros aquí.', 'Hoy no vengo como presentador: vengo a saludar a unos campeones.'],
+};
+
+// NOelia no se corta: si cuidas mal a tu Glob, te lo dice sin rodeos.
+const CRUEL_OBSERVATIONS = {
+  food: (name) => `NO. ¿Cuándo comió ${name} por última vez? Así no se cuida a un Glob.`,
+  water: (name) => `NO. ${name} se muere de sed y nadie le da de beber.`,
+  clean: (name) => `NO. Mira cómo está ${name}. Un baño, ya.`,
+  fun: (name) => `NO. ${name} se aburre muchísimo. ¿Para qué tienes juguetes?`,
+  friendship: (name) => `NO. ${name} ni siquiera se fía de ti todavía.`,
+  good: (name) => `Hmm. ${name} está bien cuidado. Que no se te suba a la cabeza.`,
+  fine: () => 'Pasable. Solo pasable.',
+};
+
+// Bombot nunca dice nada malo: si algo falla, consuela y anima.
+const CONSOLING_OBSERVATIONS = {
+  food: (name) => `${name} tiene un poco de hambre, pero no pasa nada: a todos se nos olvida a veces. En casa seguro que le das algo rico.`,
+  water: (name) => `${name} tiene algo de sed. Tranquilidad, en cuanto volváis lo arregláis.`,
+  clean: (name) => `${name} se ha manchado un poco. Eso es que os lo habéis pasado bien; un baño y como nuevo.`,
+  fun: (name) => `${name} quiere jugar un poco más. Buena señal: tiene muchas ganas de estar contigo.`,
+  friendship: () => 'Todavía os estáis conociendo. Las mejores amistades empiezan justo así.',
+  good: (name) => `${name} está estupendo. Lo estás haciendo genial.`,
+  fine: (name) => `${name} está bien. Vais por muy buen camino.`,
 };
 
 export function getBotGlob(bot, state, forcedEvolution = null) {
-  const maxForm = { green: 3, red: 2, yellow: 2, black: 3 }[bot.speciesId] ?? 2;
+  // Bombot elige al azar cuál de sus Globs le acompaña.
+  const speciesId = bot.speciesOptions
+    ? bot.speciesOptions[Math.floor(Math.random() * bot.speciesOptions.length)]
+    : bot.speciesId;
+  // Índice de la última forma de cada familia (blue, white, gray y pink tienen tres formas).
+  const maxForm = { green: 3, red: 2, yellow: 2, black: 3 }[speciesId] ?? 2;
   const growth = Math.floor((state?.progression?.globalXp ?? 0) / 350);
   const evolution = Math.max(0, Math.min(maxForm, forcedEvolution ?? bot.baseEvolution + growth));
   const level = Math.min(20, 4 + evolution * 4 + Math.floor(growth * 1.5));
   // Los bots siempre mantienen a sus Globs bien cuidados.
   return {
     id: `bot-${bot.id}`,
-    speciesId: bot.speciesId,
+    speciesId,
     name: bot.globName,
     evolution,
     level,
@@ -154,26 +217,39 @@ export function getBotGlobReaction(botGlob) {
   return EVOLUTION_REACTIONS[Math.min(EVOLUTION_REACTIONS.length - 1, botGlob.evolution)];
 }
 
-export function getCaretakerObservations(glob) {
+// bot (opcional): adapta el tono al cuidador que habla.
+export function getCaretakerObservations(glob, bot = null) {
   const needs = glob.needs;
-  const observations = [];
-  if (needs.food < 45) observations.push(`${glob.name} parece tener hambre. Un poco de comida le sentará bien.`);
-  if (needs.water < 45) observations.push(`${glob.name} tiene sed. No olvides darle de beber.`);
-  if (needs.clean < 45) observations.push(`${glob.name} está algo sucio. Un baño le vendría genial.`);
-  if (needs.fun < 40) observations.push(`${glob.name} se aburre. Jugad un rato con una pelota o un frisbee.`);
-  if (needs.friendship < 30) observations.push(`Todavía os estáis conociendo. Las caricias y los paseos refuerzan la amistad.`);
+  const name = glob.name;
+  const problems = [];
+  if (needs.food < 45) problems.push('food');
+  if (needs.water < 45) problems.push('water');
+  if (needs.clean < 45) problems.push('clean');
+  if (needs.fun < 40) problems.push('fun');
+  if (needs.friendship < 30) problems.push('friendship');
   const careAverage = (needs.food + needs.water + needs.clean + needs.fun) / 4;
-  if (!observations.length && careAverage >= 70) {
-    observations.push(`¡Qué bien cuidado está ${glob.name}! Se nota que le dedicas tiempo.`);
-  } else if (!observations.length) {
-    observations.push(`${glob.name} está bien, aunque siempre se puede mimar un poco más.`);
+
+  const toneLines = bot?.style === 'cruel' ? CRUEL_OBSERVATIONS : bot?.style === 'bombot' ? CONSOLING_OBSERVATIONS : null;
+  if (toneLines) {
+    if (problems.length) return problems.map((problem) => toneLines[problem](name));
+    return [careAverage >= 70 ? toneLines.good(name) : toneLines.fine(name)];
   }
-  return observations;
+
+  const kind = {
+    food: `${name} parece tener hambre. Un poco de comida le sentará bien.`,
+    water: `${name} tiene sed. No olvides darle de beber.`,
+    clean: `${name} está algo sucio. Un baño le vendría genial.`,
+    fun: `${name} se aburre. Jugad un rato con una pelota o un frisbee.`,
+    friendship: 'Todavía os estáis conociendo. Las caricias y los paseos refuerzan la amistad.',
+  };
+  if (problems.length) return problems.map((problem) => kind[problem]);
+  if (careAverage >= 70) return [`¡Qué bien cuidado está ${name}! Se nota que le dedicas tiempo.`];
+  return [`${name} está bien, aunque siempre se puede mimar un poco más.`];
 }
 
 export function getBotDialogue(bot, playerGlob) {
-  const intro = BOT_STYLE_LINES[bot.style] ?? BOT_STYLE_LINES.amable;
-  const observation = getCaretakerObservations(playerGlob)[0];
+  const intro = BOT_STYLE_LINES[bot.style] ?? BOT_STYLE_LINES.neutral;
+  const observation = getCaretakerObservations(playerGlob, bot)[0];
   const tip = BOT_TIPS[Math.floor(Math.random() * BOT_TIPS.length)];
   return {
     greeting: intro[Math.floor(Math.random() * intro.length)],
@@ -182,7 +258,9 @@ export function getBotDialogue(bot, playerGlob) {
   };
 }
 
-export function pickRandomBot(exclude = []) {
+// En los paseos, Bombot aparece de vez en cuando, solo si se cumplen sus condiciones.
+export function pickRandomBot(exclude = [], { state = null, glob = null } = {}) {
+  if (state && glob && canMeetBombot(state, glob) && Math.random() < 0.2) return BOMBOT;
   const options = BOTS.filter((bot) => !exclude.includes(bot.id));
   return options[Math.floor(Math.random() * options.length)] ?? BOTS[0];
 }
@@ -192,6 +270,10 @@ const FAMILY_AFFINITY = {
   'red:red': 0.12, 'red:yellow': 0.02, 'red:black': -0.12,
   'yellow:yellow': 0.22, 'yellow:black': 0.04,
   'black:black': 0.1,
+  'blue:blue': 0.22, 'blue:green': 0.18, 'blue:yellow': 0.2, 'blue:red': -0.05, 'blue:white': 0.05, 'blue:gray': 0.08, 'blue:pink': 0.02,
+  'white:white': 0.15, 'white:red': 0.14, 'white:pink': 0.12, 'white:green': 0.1, 'white:gray': -0.08,
+  'gray:gray': 0.12, 'gray:black': 0.1, 'gray:red': 0.04, 'gray:pink': -0.06, 'gray:green': 0.03,
+  'pink:pink': 0.18, 'pink:red': 0.12, 'pink:green': 0.08, 'pink:yellow': 0.06, 'pink:black': 0.02,
 };
 
 export function getGlobCompatibility(playerGlob, otherGlob) {
@@ -243,6 +325,38 @@ const FAMILY_MOVES = {
     { id: 'eclipse', name: 'Eclipse', power: 0, accuracy: 95, effect: 'debuff', stat: 'acc', stages: 2, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Oscurece el campo y baja mucho la precisión rival.' },
     { id: 'agujero-negro', name: 'Agujero negro', power: 90, accuracy: 78, effect: 'damage', unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Atrae al rival hacia su centro. Exclusivo desde la segunda forma.' },
     { id: 'supernova', name: 'Supernova', power: 130, accuracy: 70, effect: 'damage', recoil: 0.25, unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Devastador pero agotador. Exclusivo desde la tercera forma.' },
+  ],
+  // Familia Azul: limpieza y calma. Aguanta y desgasta.
+  blue: [
+    { id: 'burbujas', name: 'Burbujas', power: 50, accuracy: 100, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Una ráfaga de burbujas que nunca falla.' },
+    { id: 'espuma-resbaladiza', name: 'Espuma resbaladiza', power: 0, accuracy: 95, effect: 'debuff', stat: 'acc', stages: 1, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Llena el suelo de espuma y baja la precisión rival.' },
+    { id: 'aclarado', name: 'Aclarado', power: 0, accuracy: 100, effect: 'heal', amount: 0.35, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Se limpia y recupera un 35 % de su vitalidad.' },
+    { id: 'algodon', name: 'Escudo de algodón', power: 0, accuracy: 100, effect: 'buff', stat: 'def', stages: 2, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Se envuelve en algodón y sube mucho su defensa. Exclusivo desde la segunda forma.' },
+    { id: 'limpieza-electrica', name: 'Limpieza eléctrica', power: 100, accuracy: 85, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Una descarga de limpieza a fondo. Exclusivo de la última forma.' },
+  ],
+  // Familia Blanca: aire y desplazamiento. Rápida y arriesgada.
+  white: [
+    { id: 'rafaga', name: 'Ráfaga', power: 55, accuracy: 100, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un golpe de viento rápido.' },
+    { id: 'globo-aerostatico', name: 'Globo aerostático', power: 0, accuracy: 100, effect: 'buff', stat: 'acc', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Se eleva para ver mejor el campo y sube mucho su precisión.' },
+    { id: 'picado', name: 'Vuelo en picado', power: 75, accuracy: 88, effect: 'damage', unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Cae desde lo alto sobre el rival.' },
+    { id: 'helice', name: 'Hélice', power: 65, accuracy: 95, effect: 'drain', drain: 0.4, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Gira como un helicóptero y recupera parte del daño. Exclusivo desde la segunda forma.' },
+    { id: 'cohete', name: 'Despegue cohete', power: 120, accuracy: 78, effect: 'damage', recoil: 0.2, unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Sale disparado como un cohete. Muy fuerte, pero agota. Exclusivo de la última forma.' },
+  ],
+  // Familia Gris: pasado, presente y futuro. Seria y estratégica.
+  gray: [
+    { id: 'recuerdo', name: 'Recuerdo', power: 55, accuracy: 95, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Golpea con el peso de un recuerdo antiguo.' },
+    { id: 'mirada-seria', name: 'Mirada seria', power: 0, accuracy: 100, effect: 'debuff', stat: 'atk', stages: 1, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Una mirada tan seria que baja el ataque rival.' },
+    { id: 'rebobinar', name: 'Rebobinar', power: 0, accuracy: 100, effect: 'heal', amount: 0.3, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Rebobina la cinta y recupera un 30 % de su vitalidad.' },
+    { id: 'presente', name: 'Presente absoluto', power: 0, accuracy: 100, effect: 'buff', stat: 'atk+def', stages: 1, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Se concentra en el ahora: sube ataque y defensa. Exclusivo desde la segunda forma.' },
+    { id: 'futuro', name: 'Golpe del futuro', power: 105, accuracy: 85, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Un ataque que llega desde el futuro. Exclusivo de la última forma.' },
+  ],
+  // Familia Rosa: videojuegos. Combos y golpes críticos.
+  pink: [
+    { id: 'pixelazo', name: 'Pixelazo', power: 55, accuracy: 95, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un golpe cuadrado de 8 bits.' },
+    { id: 'power-up', name: 'Power-up', power: 0, accuracy: 100, effect: 'buff', stat: 'atk', stages: 1, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Recoge una mejora y sube su ataque.' },
+    { id: 'combo', name: 'Combo', power: 65, accuracy: 90, effect: 'damage', critBonus: 0.2, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Encadena golpes y suele hacer críticos.' },
+    { id: 'lag', name: 'Lag', power: 0, accuracy: 90, effect: 'debuff', stat: 'acc', stages: 2, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Provoca lag al rival y baja mucho su precisión. Exclusivo desde la segunda forma.' },
+    { id: 'jefe-final', name: 'Jefe final', power: 110, accuracy: 82, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'El ataque del último nivel. Exclusivo de la última forma.' },
   ],
 };
 
@@ -323,6 +437,10 @@ const ACCESSORY_RULES = {
   green: { handForms: [], blockedTags: {} },
   yellow: { handForms: [], blockedTags: { hat: ['covers-head'] }, reason: 'Ducky Glob ya lleva su propio sombrero en el diseño base.' },
   black: { handForms: [], blockedTags: {} },
+  blue: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'El Glob Azul ya lleva su pastilla de jabón en la cabeza.' },
+  white: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los globos del Glob Blanco ocupan la zona de la cabeza.' },
+  gray: { handForms: [], blockedTags: { hat: ['tall'] }, reason: 'La tira de película del Glob Gris choca con los sombreros altos.' },
+  pink: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los cascos del Glob Rosa no dejan sitio para ese sombrero.' },
   // Old Glob todavía no es adoptable, pero su regla queda preparada.
   old: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Old Glob tiene elementos en la cabeza que ocupan esa zona.' },
 };
