@@ -1321,3 +1321,13 @@ body.has-game-overlay { overflow: hidden; }
   .battle-moves { grid-template-columns: 1fr; }
   .custom-row { grid-template-columns: 1fr; }
 }
+
+/* Música de fondo */
+.music-control { display: flex; align-items: center; gap: 8px; margin-left: auto; margin-right: 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 15px; background: var(--paper); }
+.music-toggle { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 10px; background: #f1ede2; font-size: 1rem; line-height: 1; cursor: pointer; }
+.music-toggle:hover { background: color-mix(in srgb, var(--blue) 22%, white); }
+#music-volume { width: 90px; accent-color: var(--green); cursor: pointer; }
+@media (max-width: 760px) {
+  .music-control { margin-right: 6px; padding: 4px 6px; }
+  #music-volume { display: none; }
+}

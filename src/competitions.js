@@ -24,6 +24,7 @@ import {
   startLoop,
   wait,
 } from './ui-kit.js';
+import { playMusic } from './music.js';
 
 const WORLD = 80;
 
@@ -908,6 +909,9 @@ export async function startCompetition(env, competitionId, levelIndex) {
   }
 
   const ui = openOverlay({ title: competition.name, eyebrow: `Nivel ${level.label}`, onClosed: env.onClosed });
+  // Novato y Aprendiz: Pasitos Competitivos. Veterano y Maestro: Competición Cometaria.
+  // Campeonato: El podio de los astrales.
+  playMusic(levelIndex === CHAMPIONSHIP_INDEX ? 'podio-astrales' : levelIndex >= 2 ? 'competicion-cometaria' : 'pasitos-competitivos');
 
   for (;;) {
     if (ui.closed) return;

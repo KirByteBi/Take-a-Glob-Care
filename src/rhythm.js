@@ -1,5 +1,8 @@
 import { ASSETS, ITEM_CATALOG } from './game-data.js';
-import { SONGS } from './world-data.js';
+import { SOUNDTRACK, SOUNDTRACK_GROUP, getTrackDuration } from './soundtrack-data.js';
+import { SOUNDTRACK_FILES } from './soundtrack-files.js';
+import { MUSIC_REJECTION_MESSAGES, analyzeMusic, checkMusicFile, checkMusicUrl } from './audio-check.js';
+import { pauseMusic, resumeMusic } from './music.js';
 import {
   clamp,
   drawGlobSprite,
@@ -12,99 +15,29 @@ import {
 
 const JUMP_LEAD = 0.12; // El Glob debe estar en el aire cuando la cuerda toca el suelo.
 const JUMP_DURATION = 0.5;
+const VIDEO_REJECTION = 'Eso es un vídeo. La Cuerda Rítmica solo admite archivos de música.';
 
-function midiToFrequency(note) {
-  return 440 * 2 ** ((note - 69) / 12);
-}
-
-// Sintetiza una canción predeterminada con Web Audio. Devuelve un reloj y una función de parada.
-function createBuiltinPlayer(song) {
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  const context = new AudioContextClass();
-  const beat = 60 / song.bpm;
-  const totalBeats = song.bars * 4;
-  const leadIn = 3;
-  const startAt = context.currentTime + 0.25;
-  const master = context.createGain();
-  master.gain.value = 0.22;
-  master.connect(context.destination);
-
-  let seed = song.id.split('').reduce((sum, char) => sum + char.charCodeAt(0), 7);
-  const random = () => {
-    seed = (seed * 1664525 + 1013904223) % 4294967296;
-    return seed / 4294967296;
-  };
-
-  const tone = (time, frequency, duration, type, volume) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = type;
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.exponentialRampToValueAtTime(volume, time + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
-    oscillator.connect(gain);
-    gain.connect(master);
-    oscillator.start(time);
-    oscillator.stop(time + duration + 0.05);
-  };
-
-  const kick = (time) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.frequency.setValueAtTime(150, time);
-    oscillator.frequency.exponentialRampToValueAtTime(45, time + 0.14);
-    gain.gain.setValueAtTime(0.9, time);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.2);
-    oscillator.connect(gain);
-    gain.connect(master);
-    oscillator.start(time);
-    oscillator.stop(time + 0.25);
-  };
-
-  const musicStart = startAt + leadIn * beat;
-  for (let i = 0; i < totalBeats; i += 1) {
-    const time = musicStart + i * beat;
-    kick(time);
-    if (i % 4 === 0) tone(time, midiToFrequency(song.root - 12 + song.scale[Math.floor(i / 4) % song.scale.length]), beat * 3.6, 'sine', 0.5);
-    const degree = song.scale[Math.floor(random() * song.scale.length)];
-    tone(time, midiToFrequency(song.root + 12 + degree), beat * 0.45, song.wave, 0.22);
-    if (random() > 0.45) tone(time + beat / 2, midiToFrequency(song.root + 12 + song.scale[Math.floor(random() * song.scale.length)]), beat * 0.3, song.wave, 0.16);
-  }
-
-  return {
-    // Tiempo (s) transcurrido; las pulsaciones de la música empiezan en leadIn * beat.
-    getTime: () => context.currentTime - startAt,
-    beatTimes: Array.from({ length: totalBeats }, (_, i) => (leadIn + i) * beat),
-    duration: (leadIn + totalBeats) * beat + 1,
-    stop: () => { context.close().catch(() => {}); },
-    pause: () => context.suspend(),
-    resume: () => context.resume(),
-  };
-}
-
-// Detección sencilla de BPM y del primer pulso a partir de la energía de la onda.
-function analyzeBuffer(buffer) {
-  const data = buffer.getChannelData(0);
-  const rate = buffer.sampleRate;
-  const hop = Math.floor(rate / 100);
-  const energies = [];
-  for (let i = 0; i + hop < data.length; i += hop) {
-    let sum = 0;
-    for (let j = 0; j < hop; j += 1) sum += data[i + j] ** 2;
-    energies.push(Math.sqrt(sum / hop));
-  }
-  const flux = energies.map((value, index) => Math.max(0, value - (energies[index - 1] ?? 0)));
-  let best = { bpm: 100, score: -1 };
-  for (let bpm = 70; bpm <= 160; bpm += 1) {
-    const lag = Math.round((60 / bpm) * 100);
-    let score = 0;
-    for (let i = lag; i < flux.length; i += 1) score += flux[i] * flux[i - lag];
-    if (score > best.score) best = { bpm, score };
-  }
-  const peak = Math.max(...flux.slice(0, 600), 0);
-  const firstOnset = flux.findIndex((value) => value > peak * 0.5);
-  return { bpm: best.bpm, offset: Math.max(0, firstOnset) / 100 };
+// Carga el archivo sin reproducirlo para saber si tiene imagen (vídeo) o solo sonido.
+// Funciona aunque el servidor no deje analizar el audio. Devuelve 'audio', 'video' o 'error'.
+function probeMedia(source) {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish('error'), 12000);
+    video.addEventListener('loadedmetadata', () => finish(video.videoWidth > 0 || video.videoHeight > 0 ? 'video' : 'audio'), { once: true });
+    video.addEventListener('error', () => finish('error'), { once: true });
+    video.src = source;
+  });
 }
 
 // Reproduce un MP3 o una URL. Sin crossOrigin para que también suenen servidores sin CORS.
@@ -187,25 +120,25 @@ export async function startRhythm(env) {
     ui.resetScreen();
     ui.body.innerHTML = `
       <div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>${escapeHtml(glob.name)} saltará con ${escapeHtml(rope.name)}. Pulsa Espacio, toca la pantalla o usa el botón justo antes de que la cuerda toque el suelo. Con una cuerda mejor, el margen es mayor.</p></div></div>
-      <h3 class="game-subtitle">Canciones del juego</h3>
-      <div class="song-list">${SONGS.map((song) => `
+      <h3 class="game-subtitle">${escapeHtml(SOUNDTRACK_GROUP.name)}</h3>
+      <div class="song-list">${SOUNDTRACK.map((song) => `
         <button type="button" class="song-card" data-song="${song.id}"><strong>${escapeHtml(song.name)}</strong><small>${song.bpm} BPM · ${escapeHtml(song.description)}</small></button>`).join('')}</div>
       <h3 class="game-subtitle">Tu propia música</h3>
       <div class="custom-music">
-        <label>Archivo MP3 <input type="file" accept="audio/mpeg,audio/mp3,.mp3" data-music-file /></label>
-        <label>o dirección URL <input type="url" placeholder="https://…/cancion.mp3" data-music-url /></label>
+        <label>Archivo de música <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.flac,.opus" data-music-file /></label>
+        <label>o dirección URL de un archivo de audio <input type="url" placeholder="https://…/cancion.mp3" data-music-url /></label>
         <div class="custom-row">
           <label>BPM <input type="number" min="60" max="180" placeholder="Auto" data-music-bpm /></label>
           <label>Desfase (ms) <input type="number" min="0" max="2000" value="0" data-music-offset /></label>
         </div>
-        <p class="game-tip">Si no indicas los BPM, el juego intentará detectarlos. Algunos servidores bloquean las URL externas: en ese caso, indica los BPM a mano o usa un archivo MP3.</p>
+        <p class="game-tip">Solo se admiten canciones: el juego rechaza los vídeos, la voz hablada y los audios sin un ritmo claro. Las páginas como YouTube o Spotify no sirven; hace falta el enlace directo a un archivo de audio. Si el servidor no deja comprobarlo, descarga la canción y súbela como archivo.</p>
         <button type="button" class="primary-button" data-custom-start>Jugar con mi música</button>
         <p class="form-error" data-music-error hidden></p>
       </div>`;
     ui.body.querySelectorAll('[data-song]').forEach((button) => {
       button.addEventListener('click', () => {
-        const song = SONGS.find((candidate) => candidate.id === button.dataset.song);
-        resolve({ kind: 'builtin', song });
+        const song = SOUNDTRACK.find((candidate) => candidate.id === button.dataset.song);
+        resolve({ kind: 'soundtrack', source: SOUNDTRACK_FILES[song.id], bpm: song.bpm, offset: 0, duration: getTrackDuration(song), name: song.name });
       });
     });
     const errorLabel = ui.body.querySelector('[data-music-error]');
@@ -217,48 +150,64 @@ export async function startRhythm(env) {
       const manualBpm = Number(ui.body.querySelector('[data-music-bpm]').value);
       const manualOffset = Number(ui.body.querySelector('[data-music-offset]').value || 0) / 1000;
       if (!file && !url) {
-        showError('Elige un archivo MP3 o escribe una dirección URL.');
+        showError('Elige un archivo de música o escribe una dirección URL.');
         return;
       }
+      const setStatus = (text) => { button.textContent = text; };
       button.disabled = true;
-      button.textContent = 'Analizando la canción…';
       errorLabel.hidden = true;
+      let source = null;
+      let createdBlob = false;
       try {
-        let source;
         let arrayBuffer = null;
+        setStatus('Comprobando el archivo…');
         if (file) {
-          arrayBuffer = await file.arrayBuffer();
+          const fileCheck = checkMusicFile(file);
+          if (!fileCheck.ok) throw new Error(fileCheck.message);
           source = URL.createObjectURL(file);
+          createdBlob = true;
+          arrayBuffer = await file.arrayBuffer();
         } else {
-          if (!/^https?:\/\//i.test(url)) throw new Error('La dirección debe empezar por http:// o https://.');
+          const urlCheck = checkMusicUrl(url);
+          if (!urlCheck.ok) throw new Error(urlCheck.message);
           source = url;
+          let contentType = '';
           try {
             const response = await fetch(url, { mode: 'cors' });
-            if (response.ok) arrayBuffer = await response.arrayBuffer();
+            if (response.ok) {
+              contentType = response.headers.get('content-type') ?? '';
+              arrayBuffer = await response.arrayBuffer();
+            }
           } catch (error) {
             arrayBuffer = null;
           }
+          if (contentType.startsWith('video/')) throw new Error(VIDEO_REJECTION);
+          if (!arrayBuffer) throw new Error('No se puede comprobar que esa dirección sea música: el servidor no lo permite. Descarga la canción y súbela como archivo.');
         }
-        let bpm = manualBpm;
-        let offset = manualOffset;
-        let duration = 0;
-        if (arrayBuffer) {
-          try {
-            const buffer = await loadAudioBuffer(arrayBuffer);
-            const analysis = analyzeBuffer(buffer);
-            duration = buffer.duration;
-            if (!bpm) bpm = analysis.bpm;
-            if (!manualOffset) offset = analysis.offset;
-          } catch (error) {
-            if (!bpm) throw new Error('No se pudo leer el audio. Indica los BPM a mano.');
-          }
+
+        // Un vídeo tiene imagen aunque su nombre diga .mp3: se comprueba cargándolo sin reproducirlo.
+        const media = await probeMedia(source);
+        if (media === 'video') throw new Error(VIDEO_REJECTION);
+        if (media !== 'audio') throw new Error('Este navegador no puede reproducir ese audio. Prueba con un archivo .mp3.');
+
+        setStatus('Analizando la canción…');
+        let buffer;
+        try {
+          buffer = await loadAudioBuffer(arrayBuffer);
+        } catch (error) {
+          throw new Error('El archivo no es un audio válido.');
         }
-        if (!bpm) throw new Error('No se pudo detectar el ritmo. Indica los BPM a mano.');
+        const analysis = analyzeMusic(buffer.getChannelData(0), buffer.sampleRate);
+        if (!analysis.isMusic) throw new Error(MUSIC_REJECTION_MESSAGES[analysis.verdict] ?? 'Ese audio no parece una canción.');
+
+        let bpm = manualBpm || analysis.bpm;
         while (bpm > 150) bpm /= 2;
-        resolve({ kind: 'custom', source, bpm, offset, duration, name: file?.name ?? 'Tu música' });
+        const offset = manualOffset || analysis.offset;
+        resolve({ kind: 'custom', source, bpm, offset, duration: buffer.duration, name: file?.name ?? 'Tu música' });
       } catch (error) {
+        if (createdBlob && source) URL.revokeObjectURL(source);
         button.disabled = false;
-        button.textContent = 'Jugar con mi música';
+        setStatus('Jugar con mi música');
         showError(error.message || 'No se pudo cargar la música.');
       }
     });
@@ -307,23 +256,21 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
 
     let player;
     try {
-      if (track.kind === 'builtin') {
-        player = createBuiltinPlayer(track.song);
-      } else {
-        player = createElementPlayer(track.source, track.bpm, track.offset, track.duration);
-        player.start();
-      }
+      pauseMusic();
+      player = createElementPlayer(track.source, track.bpm, track.offset, track.duration);
+      player.start();
     } catch (error) {
       resolve({ error: 'No se pudo iniciar el audio en este navegador.' });
       return;
     }
     ui.onDispose(() => {
       player.stop();
+      resumeMusic();
       if (track.kind === 'custom' && track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
     });
 
     let beats = player.beatTimes.map((time) => ({ time, judged: false, result: null }));
-    const beatLength = 60 / (track.bpm ?? track.song.bpm);
+    const beatLength = 60 / track.bpm;
     let durationTrimmed = false;
     const tally = { perfect: 0, good: 0, ok: 0, miss: 0 };
     let combo = 0;

@@ -31,6 +31,7 @@ import {
   startLoop,
   wait,
 } from './ui-kit.js';
+import { playMusic } from './music.js';
 
 const WALK_SPEED = 14;
 const ROUTE_STEP = 1.6;
@@ -348,6 +349,7 @@ export async function startWalk(env) {
   const { state } = env;
   if (!state.globs.length) return;
   const ui = openOverlay({ title: 'Pasear', eyebrow: 'Exploración', onClosed: env.onClosed });
+  playMusic('paseo-pegajoso');
 
   const chosenId = await showScreen(ui, `
     ${`<div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>¿Con quién quieres salir de paseo? El rendimiento de cada Glob decide hasta dónde puede llegar.</p></div></div>`}
@@ -603,6 +605,8 @@ async function runWalk(env, ui, glob, map, route) {
       const botGlob = getBotGlob(bot, state);
       const dialogue = getBotDialogue(bot, glob);
       const hasFrisbee = ITEM_CATALOG.some((item) => item.category === 'frisbee' && (state.inventory[item.id] ?? 0) > 0);
+      // En el parque suena la música de jugar; al seguir el paseo vuelve la del paseo.
+      playMusic('hora-glob-juego');
       const { id } = await dialog(`<span class="eyebrow">Parque</span><h3>Te encuentras con ${escapeHtml(bot.name)}</h3>
         <div class="meeting"><div>${renderGlobFigure(glob)}</div><span class="meeting-badge ok">${escapeHtml(botGlob.name)}</span><div>${renderGlobFigure(botGlob)}</div></div>
         <p><strong>${escapeHtml(bot.name)}:</strong> ${escapeHtml(dialogue.greeting)}</p>
@@ -616,6 +620,7 @@ async function runWalk(env, ui, glob, map, route) {
         setFlash('¡A jugar!');
         await wait(900);
       }
+      playMusic('paseo-pegajoso');
       return;
     }
 

@@ -511,12 +511,4 @@ export function createWorldItems() {
 export const TRASH_IDS = TRASH.map(([id]) => id);
 export const EXCLUSIVE_IDS = EXCLUSIVES.map((entry) => entry.id);
 
-/* ------------------------------------------------------------------ */
-/* Canciones de la Cuerda Rítmica                                     */
-/* ------------------------------------------------------------------ */
-
-export const SONGS = [
-  { id: 'gelatina-pop', name: 'Gelatina Pop', bpm: 96, bars: 20, root: 60, scale: [0, 2, 4, 7, 9], wave: 'triangle', description: 'Tranquila, ideal para empezar.' },
-  { id: 'paseo-parque', name: 'Paseo por el parque', bpm: 112, bars: 24, root: 62, scale: [0, 2, 4, 5, 7, 9], wave: 'square', description: 'Alegre y saltarina.' },
-  { id: 'campeonato-glob', name: 'Campeonato Glob', bpm: 128, bars: 28, root: 57, scale: [0, 3, 5, 7, 10], wave: 'sawtooth', description: 'Rápida y exigente.' },
-];
+// Las canciones de la Cuerda Rítmica son la banda sonora: ver soundtrack-data.js.

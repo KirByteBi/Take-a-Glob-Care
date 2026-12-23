@@ -66,6 +66,7 @@ import {
   isMoveUnlocked,
 } from './world-data.js';
 import { getGlobArt, renderAccessoryLayers, renderGlobFigure } from './ui-kit.js';
+import { getMusicSettings, playMusic, setMusicMuted, setMusicVolume } from './music.js';
 import { startCompetition } from './competitions.js';
 import { startRhythm } from './rhythm.js';
 import { openBotConversation, startWalk } from './walk.js';
@@ -210,6 +211,7 @@ const env = {
 
 function render() {
   applyTimeDecay(state);
+  updateHomeMusic();
   if (!state.hasAdopted) {
     renderFirstAdoption();
     return;
@@ -243,6 +245,41 @@ function render() {
   if (view === 'home') setupPetting();
 }
 
+// Música de casa: Imperio Glob si los Globs de casa están bien cuidados; Glob Humilde al empezar
+// o si la casa está neutral; y Glob Humilde más lenta y baja si están descuidados.
+// Usa los mismos umbrales que el estado de ánimo (getMood).
+function updateHomeMusic() {
+  if (document.querySelector('.game-overlay')) return;
+  if (!state.hasAdopted || !state.globs.length) {
+    playMusic('glob-humilde');
+    return;
+  }
+  const score = state.globs.reduce((sum, glob) => sum + getCareAverage(glob) * 0.72 + glob.needs.friendship * 0.28, 0) / state.globs.length;
+  const beginner = state.progression.globalXp < 60;
+  if (score < 38) playMusic('glob-humilde', { sad: true });
+  else if (score >= 58 && !beginner) playMusic('imperio-glob');
+  else playMusic('glob-humilde');
+}
+
+function renderMusicControl() {
+  const { muted, volume } = getMusicSettings();
+  return `
+    <div class="music-control">
+      <button type="button" class="music-toggle" data-action="toggle-music" aria-label="${muted ? 'Activar la música' : 'Silenciar la música'}" title="${muted ? 'Activar la música' : 'Silenciar la música'}">${muted ? '🔇' : '🔊'}</button>
+      <input id="music-volume" type="range" min="0" max="100" step="5" value="${Math.round(volume * 100)}" aria-label="Volumen de la música" />
+    </div>`;
+}
+
+function refreshMusicToggle() {
+  const { muted } = getMusicSettings();
+  const button = document.querySelector('.music-toggle');
+  if (!button) return;
+  const label = muted ? 'Activar la música' : 'Silenciar la música';
+  button.textContent = muted ? '🔇' : '🔊';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+}
+
 function renderHeader(glob) {
   return `
     <header class="topbar">
@@ -250,6 +287,7 @@ function renderHeader(glob) {
         <span class="brand-mark" aria-hidden="true">G</span>
         <span><strong>Take a Glob Care</strong><small>${escapeHtml(glob.name)} está ${getMood(glob).label.toLowerCase()}</small></span>
       </button>
+      ${renderMusicControl()}
       <div class="wallet" aria-label="Monedas y experiencia">
         <div class="caretaker-xp" title="Experiencia global de cuidador"><span>✦</span><strong>${formatNumber(state.progression.globalXp)} XP</strong></div>
         ${renderCurrency('pycoins', 'PyCoins', true)}
@@ -1649,6 +1687,14 @@ function navigate(nextView) {
 }
 
 app.addEventListener('input', (event) => {
+  if (event.target.id === 'music-volume') {
+    setMusicVolume(Number(event.target.value) / 100);
+    if (getMusicSettings().muted && Number(event.target.value) > 0) {
+      setMusicMuted(false);
+      refreshMusicToggle();
+    }
+    return;
+  }
   if (event.target.id === 'glob-name') adoptionName = event.target.value;
 });
 
@@ -1931,6 +1977,11 @@ app.addEventListener('click', (event) => {
     }
   }
 
+  if (action === 'toggle-music') {
+    setMusicMuted(!getMusicSettings().muted);
+    refreshMusicToggle();
+    return;
+  }
   if (action === 'go-home') navigate('home');
   if (action === 'start-rhythm') startRhythm(env);
   if (action === 'start-walk') startWalk(env);
