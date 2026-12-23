@@ -6,6 +6,11 @@ dist/
 # Copias de seguridad locales del código
 src.backup-*/
 
+# Documentos de planificación (solo en local)
+COMO DEBE SER GLOB CARE*.txt
+ESTADO-IMPLEMENTACION.md
+PENDIENTE.md
+
 # Variables de entorno y secretos
 .env
 .env.*
