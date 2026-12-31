@@ -1,4 +1,5 @@
 import { ADOPTION_UNLOCKS, SPECIES, STARTER_SPECIES, getSpecies } from './game-data.js';
+import { createHome, normalizeHome } from './interior-data.js';
 
 // Competiciones que existen (las claves de completedContests también incluyen categorías de productos).
 const COMPETITION_IDS = ['frisbee', 'ball', 'race', 'obstacle', 'aquatic', 'battle'];
@@ -360,6 +361,7 @@ export function createInitialState() {
       unlockCredits: {},
       perGlobContests: true,
     },
+    home: createHome(),
     daily: {
       date: '',
       rewardedPlaySessions: 0,
@@ -388,6 +390,7 @@ function normalizeState(candidate) {
       perGlobContests: Boolean(candidate.progression?.perGlobContests),
     },
     daily: { ...fallback.daily, ...(candidate.daily ?? {}) },
+    home: normalizeHome(candidate.home),
     accessories: Array.isArray(candidate.accessories) ? candidate.accessories : [],
     globs: Array.isArray(candidate.globs) ? candidate.globs.map(ensureGlobDefaults) : [],
     residence: Array.isArray(candidate.residence) ? candidate.residence.map(ensureGlobDefaults) : [],

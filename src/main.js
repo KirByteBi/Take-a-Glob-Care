@@ -88,6 +88,23 @@ import { startCompetition } from './competitions.js';
 import { startRhythm } from './rhythm.js';
 import { startTrickLesson } from './trick-lesson.js';
 import { TRICKS, getTrickLevel, getTrickMastery } from './tricks.js';
+import {
+  FURNITURE,
+  WALLS,
+  FLOORS,
+  MAX_PLACED_FURNITURE,
+  getFurniture,
+  getWall,
+  getFloor,
+  isDecorOwned,
+  buyDecor,
+  applyDecor,
+  getStoredFurniture,
+  placeFurniture,
+  moveFurniture,
+  flipFurniture,
+  storeFurniture,
+} from './interior-data.js';
 import { openBotConversation, startWalk } from './walk.js';
 
 const BUILD_ID = __BUILD_ID__;
@@ -144,6 +161,8 @@ let lastPetRewardAt = 0;
 let lastFaceRewardAt = 0;
 let faceReactionTimeout = null;
 let dragSession = null;
+let decorMode = false;
+let interiorTab = 'furniture';
 const lastFaceReactionByGlob = new Map();
 
 const escapeHtml = (value) =>
@@ -285,7 +304,10 @@ function render() {
     </div>
   `;
 
-  if (view === 'home') setupPetting();
+  if (view === 'home') {
+    setupPetting();
+    setupFurnitureDrag();
+  }
 }
 
 // Música de casa: Imperio Glob si los Globs de casa están bien cuidados; Glob Humilde al empezar
@@ -397,7 +419,8 @@ function renderHome(glob) {
         <p class="care-note"><strong>${escapeHtml(glob.name)}</strong> ${reaction}.</p>
       </aside>
 
-      <section class="room-card" aria-label="Habitación de ${escapeHtml(glob.name)}">
+      <section class="room-card ${decorMode ? 'is-decorating' : ''}" aria-label="Habitación de ${escapeHtml(glob.name)}">
+        ${renderRoomDecor()}
         <div class="room-sun" aria-hidden="true"></div>
         <div class="room-window" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="room-shelf" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -602,7 +625,7 @@ function renderShoppingHub() {
   const destinations = [
     { view: 'shop', className: 'supermarket', number: '01', title: 'Supermercado', description: 'Comida, bebidas, limpieza, pelotas y objetos de entrenamiento.', status: 'Abierto' },
     { view: 'secondhand', className: 'secondhand', number: '02', title: 'Segunda mano', description: 'Vende los objetos que ya no necesites y recupera PyCoins.', status: 'Abierto' },
-    { view: 'interior', className: 'interior', number: '03', title: 'Interiorismo', description: 'Muebles, colores y decoración para convertir la habitación en vuestro hogar.', status: 'Próxima apertura' },
+    { view: 'interior', className: 'interior', number: '03', title: 'Interiorismo', description: 'Muebles para colocar en la habitación, y paredes y suelos nuevos. Los estilos se pagan sobre todo en Globets.', status: 'Abierto' },
     { view: 'adoption', className: 'breeder', number: '04', title: 'Criadero', description: 'Conoce nuevos Globs y adopta evoluciones que hayas desbloqueado.', status: 'Abierto' },
     { view: 'residence', className: 'residence', number: '05', title: 'Residencia de Bombot', description: `En casa caben ${HOME_LIMIT} Globs. Bombot cuida aquí de hasta ${RESIDENCE_LIMIT} más.`, status: `${state.residence.length} / ${RESIDENCE_LIMIT} plazas ocupadas` },
   ];
@@ -650,9 +673,125 @@ function renderInteriorShop() {
     <section class="page-stack interior-page">
       <div class="page-hero interior-hero"><div><span class="eyebrow">Tienda de interiorismo</span><h1>Un hogar con vuestra personalidad.</h1><p>Aquí podrás comprar muebles, paredes, suelos y decoración para la habitación.</p></div><div class="interior-sample" aria-hidden="true"><span></span><i></i><b></b></div></div>
       <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
-      <div class="coming-soon-card card"><span>03</span><h2>Próxima apertura</h2><p>El catálogo de interiorismo llegará cuando definamos juntos los muebles y estilos del mundo de los Globs.</p></div>
+      <div class="item-category-tabs interior-tabs" role="tablist" aria-label="Secciones de interiorismo">
+        ${[['furniture', '▤', 'Muebles'], ['wall', '▥', 'Paredes'], ['floor', '▦', 'Suelos']].map(([id, icon, label]) => `
+          <button class="item-category ${interiorTab === id ? 'is-active' : ''}" data-interior-tab="${id}" role="tab" aria-selected="${interiorTab === id}"><span>${icon}</span>${label}</button>`).join('')}
+      </div>
+      <p class="interior-note">${interiorTab === 'furniture'
+        ? `Los muebles se colocan en casa con el botón «Decorar». Caben hasta ${MAX_PLACED_FURNITURE} a la vez.`
+        : 'Cambiar el estilo de la habitación cuesta mucho más que un mueble. Una vez comprado, puedes volver a ponerlo cuando quieras.'}</p>
+      <div class="interior-grid">
+        ${interiorTab === 'furniture' ? FURNITURE.map(renderFurnitureCard).join('') : ''}
+        ${interiorTab === 'wall' ? WALLS.map((wall) => renderStyleCard('wall', wall)).join('') : ''}
+        ${interiorTab === 'floor' ? FLOORS.map((floor) => renderStyleCard('floor', floor)).join('') : ''}
+      </div>
     </section>
   `;
+}
+
+function renderPrice(item) {
+  const currency = item.currency ?? 'pycoins';
+  return `<img src="${ASSETS.currencies[currency]}" alt="" /> ${item.cost}`;
+}
+
+function renderFurnitureCard(item) {
+  const owned = state.home.furniture[item.id] ?? 0;
+  return `
+    <article class="interior-item card">
+      <div class="interior-art"><img src="${item.art}" alt="" /></div>
+      <div class="interior-copy">
+        <h3>${escapeHtml(item.name)}</h3>
+        <p>${escapeHtml(item.description)}</p>
+        <div class="shop-item-footer">
+          <span class="owned-count">${owned ? `Tienes ${owned}` : item.place === 'wall' ? 'Se cuelga' : 'De suelo'}</span>
+          <button class="primary-button" data-buy-decor="furniture" data-decor-id="${item.id}">${renderPrice(item)}</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderStyleCard(kind, style) {
+  const owned = isDecorOwned(state, kind, style.id);
+  const active = (kind === 'wall' ? state.home.wall : state.home.floor) === style.id;
+  const button = active
+    ? '<button class="secondary-button" disabled>Puesto</button>'
+    : owned
+      ? `<button class="secondary-button" data-apply-decor="${kind}" data-decor-id="${style.id}">Poner</button>`
+      : `<button class="primary-button" data-buy-decor="${kind}" data-decor-id="${style.id}">${renderPrice(style)}</button>`;
+  return `
+    <article class="interior-item card ${active ? 'is-active' : ''}">
+      <div class="interior-swatch interior-swatch--${kind}" style="background:${style.background}"></div>
+      <div class="interior-copy">
+        <h3>${escapeHtml(style.name)}</h3>
+        <p>${kind === 'wall' ? 'Pared' : 'Suelo'}${owned ? ' · comprado' : ''}</p>
+        <div class="shop-item-footer"><span class="owned-count">${active ? 'En tu habitación' : ''}</span>${button}</div>
+      </div>
+    </article>`;
+}
+
+// Muebles colocados en la habitación. En modo «Decorar» se pueden arrastrar, girar o guardar.
+function renderRoomDecor() {
+  const pieces = state.home.placed.map((entry) => {
+    const item = getFurniture(entry.id);
+    if (!item) return '';
+    return `
+      <div class="furniture-piece furniture-piece--${item.place}" data-furniture-uid="${entry.uid}" style="left:${entry.x}%;top:${entry.y}%;width:${item.size}%;z-index:${Math.round(entry.y)}">
+        <img src="${item.art}" alt="${escapeHtml(item.name)}" draggable="false" style="${entry.flip ? 'transform:scaleX(-1)' : ''}" />
+        ${decorMode ? `<span class="furniture-tools"><button type="button" data-furniture-flip="${entry.uid}" aria-label="Girar ${escapeHtml(item.name)}">⇋</button><button type="button" data-furniture-store="${entry.uid}" aria-label="Guardar ${escapeHtml(item.name)}">×</button></span>` : ''}
+      </div>`;
+  }).join('');
+  const stored = getStoredFurniture(state);
+  const tray = decorMode ? `
+    <div class="decor-tray">
+      <strong>Decorar</strong>
+      ${stored.length
+        ? stored.map(({ item, count }) => `<button type="button" class="decor-chip" data-place-furniture="${item.id}"><img src="${item.art}" alt="" />${escapeHtml(item.name)}${count > 1 ? ` ×${count}` : ''}</button>`).join('')
+        : '<span class="decor-empty">No tienes muebles guardados. <button type="button" data-view="interior">Ir a Interiorismo</button></span>'}
+      <small>Arrastra los muebles para moverlos.</small>
+    </div>` : '';
+  return `
+    <div class="room-wall-paint" aria-hidden="true" style="background:${getWall(state.home.wall).background}"></div>
+    <div class="room-floor-paint" aria-hidden="true" style="background:${getFloor(state.home.floor).background}"></div>
+    <div class="furniture-layer" data-furniture-layer>${pieces}</div>
+    <button type="button" class="decor-toggle ${decorMode ? 'is-active' : ''}" data-action="toggle-decor">${decorMode ? '✓ Terminar' : '✎ Decorar'}</button>
+    ${tray}`;
+}
+
+// Arrastrar muebles dentro de la habitación (solo en modo «Decorar»).
+function setupFurnitureDrag() {
+  const room = document.querySelector('.room-card');
+  if (!room || !decorMode) return;
+  let moving = null;
+  room.addEventListener('pointerdown', (event) => {
+    const piece = event.target.closest('.furniture-piece');
+    if (!piece || event.target.closest('.furniture-tools')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    moving = { piece, uid: Number(piece.dataset.furnitureUid), pointerId: event.pointerId };
+    piece.setPointerCapture?.(event.pointerId);
+    piece.classList.add('is-moving');
+  });
+  const toPercent = (event) => {
+    const rect = room.getBoundingClientRect();
+    return { x: ((event.clientX - rect.left) / rect.width) * 100, y: ((event.clientY - rect.top) / rect.height) * 100 };
+  };
+  room.addEventListener('pointermove', (event) => {
+    if (!moving || event.pointerId !== moving.pointerId) return;
+    const { x, y } = toPercent(event);
+    moving.piece.style.left = `${Math.max(4, Math.min(96, x))}%`;
+    moving.piece.style.top = `${Math.max(8, Math.min(98, y))}%`;
+    moving.piece.style.zIndex = String(Math.round(y));
+  });
+  const finish = (event) => {
+    if (!moving || event.pointerId !== moving.pointerId) return;
+    const { x, y } = toPercent(event);
+    moving.piece.classList.remove('is-moving');
+    moveFurniture(state, moving.uid, x, y);
+    moving = null;
+    saveState(state);
+  };
+  room.addEventListener('pointerup', finish);
+  room.addEventListener('pointercancel', finish);
 }
 
 function renderShop() {
@@ -1909,6 +2048,57 @@ app.addEventListener('click', (event) => {
     return;
   }
 
+  // Interiorismo y decoración de la habitación.
+  const interiorTabButton = event.target.closest('[data-interior-tab]');
+  if (interiorTabButton) {
+    interiorTab = interiorTabButton.dataset.interiorTab;
+    render();
+    return;
+  }
+  const buyDecorButton = event.target.closest('[data-buy-decor]');
+  if (buyDecorButton) {
+    const result = buyDecor(state, buyDecorButton.dataset.buyDecor, buyDecorButton.dataset.decorId);
+    if (result.ok) {
+      const kind = buyDecorButton.dataset.buyDecor;
+      if (kind !== 'furniture') applyDecor(state, kind, result.item.id);
+      saveState(state);
+      showToast(kind === 'furniture' ? `Has comprado: ${result.item.name}. Colócalo en casa con «Decorar».` : `Nuevo estilo en tu habitación: ${result.item.name}.`, '✓');
+    } else if (result.reason === 'money') {
+      showToast(`No tienes suficientes ${result.currency === 'globets' ? 'Globets' : 'PyCoins'}.`, '!');
+    }
+    render();
+    return;
+  }
+  const applyDecorButton = event.target.closest('[data-apply-decor]');
+  if (applyDecorButton) {
+    if (applyDecor(state, applyDecorButton.dataset.applyDecor, applyDecorButton.dataset.decorId)) saveState(state);
+    render();
+    return;
+  }
+  const placeButton = event.target.closest('[data-place-furniture]');
+  if (placeButton) {
+    // Aparece a un lado de la habitación para que el Glob no lo tape; luego se puede arrastrar.
+    const slots = [12, 88, 27, 73];
+    const side = slots[state.home.placed.length % slots.length] + (Math.random() - 0.5) * 6;
+    const result = placeFurniture(state, placeButton.dataset.placeFurniture, side);
+    if (result.ok) saveState(state);
+    else if (result.reason === 'full') showToast(`Ya hay ${MAX_PLACED_FURNITURE} muebles en la habitación. Guarda alguno antes.`, '!');
+    render();
+    return;
+  }
+  const flipButton = event.target.closest('[data-furniture-flip]');
+  if (flipButton) {
+    if (flipFurniture(state, Number(flipButton.dataset.furnitureFlip))) saveState(state);
+    render();
+    return;
+  }
+  const storeFurnitureButton = event.target.closest('[data-furniture-store]');
+  if (storeFurnitureButton) {
+    if (storeFurniture(state, Number(storeFurnitureButton.dataset.furnitureStore))) saveState(state);
+    render();
+    return;
+  }
+
   const competitionButton = event.target.closest('[data-start-competition]');
   if (competitionButton) {
     if (blockedByRest()) return;
@@ -2104,6 +2294,10 @@ app.addEventListener('click', (event) => {
   if (action === 'start-rhythm' && !blockedByRest()) startRhythm(env);
   if (action === 'start-tricks' && !blockedByRest()) startTrickLesson(env);
   if (action === 'start-walk' && !blockedByRest()) startWalk(env);
+  if (action === 'toggle-decor') {
+    decorMode = !decorMode;
+    render();
+  }
   if (action === 'sleep-glob') {
     const glob = getActiveGlob(state);
     applyTimeDecay(state);

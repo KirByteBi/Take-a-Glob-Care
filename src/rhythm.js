@@ -433,10 +433,25 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       // Glob: salta, gira en las notas dobles y se agacha en las largas.
       const jumpProgress = clamp((now - jumpStart) / JUMP_DURATION, 0, 1);
       const inAir = !holding && now - jumpStart >= 0 && now - jumpStart <= JUMP_DURATION;
-      const lift = inAir ? Math.sin(Math.PI * jumpProgress) * 82 : 0;
+      // La línea Balloon (familia Blanca) va anclada al suelo: no despega, se estira y se estruja tocando tierra.
+      const anchored = glob.speciesId === 'white';
+      const arc = inAir ? Math.sin(Math.PI * jumpProgress) : 0;
+      const lift = anchored ? arc * 14 : arc * 82;
+      const airSquash = anchored ? 1 + arc * 0.28 : 1.05;
       const spinProgress = (now - spinStart) / 0.4;
       const rotate = spinProgress >= 0 && spinProgress <= 1 ? spinProgress * Math.PI * 2 : 0;
-      drawGlobSprite(c, glob, cx, groundY + 6 - lift, 118, { squash: holding ? 0.68 : inAir ? 1.05 : 1, rotate });
+      drawGlobSprite(c, glob, cx, groundY + 6 - lift, 118, { squash: holding ? (anchored ? 0.55 : 0.68) : inAir ? airSquash : 1, rotate });
+      if (anchored) {
+        // Cuerda de anclaje del globo al suelo.
+        c.strokeStyle = 'rgba(255,255,255,.75)';
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(cx + 34, groundY + 2);
+        c.quadraticCurveTo(cx + 46, groundY - 20 - lift / 2, cx + 30, groundY - 30 - lift);
+        c.stroke();
+        c.fillStyle = '#fffefa';
+        c.fillRect(cx + 29, groundY - 4, 10, 6);
+      }
 
       // Pista de notas que se acercan a la línea amarilla.
       const lineY = 26;
