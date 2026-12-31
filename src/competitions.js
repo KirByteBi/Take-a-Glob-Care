@@ -9,7 +9,11 @@ import {
   getEquippedMoves,
   getMove,
   getPerformance,
+  getFatigue,
+  getTraining,
+  getTrainingFor,
   getUnlockedMoves,
+  RECOMMENDED_TRAINING,
 } from './world-data.js';
 import {
   clamp,
@@ -46,6 +50,98 @@ function pickRivals(count, levelIndex, state) {
 
 function bombotSays(text) {
   return `<div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>${text}</p></div></div>`;
+}
+
+// Qué competición entrena cada juguete, para que Bombot lo recomiende.
+const TOY_HINT = {
+  frisbee: 'el frisbee (recogida) y la cuerda (concentración)',
+  ball: 'la pelota (velocidad) y el frisbee (recogida)',
+  race: 'la pelota (velocidad)',
+  obstacle: 'la cuerda (concentración) y la pelota (velocidad)',
+  aquatic: 'la pelota (velocidad) y la natación en las piscinas',
+  battle: 'la cuerda (concentración) y la pelota (velocidad)',
+};
+const PERFORMANCE_KEY = { frisbee: 'frisbee', ball: 'ball', race: 'race', obstacle: 'obstacle', aquatic: 'swim', battle: 'battle' };
+
+function renderTrainingCheck(glob, competition, levelIndex) {
+  const current = getTrainingFor(glob, PERFORMANCE_KEY[competition.id] ?? 'race');
+  const needed = RECOMMENDED_TRAINING[levelIndex] ?? 50;
+  const ratio = Math.min(1, current / needed);
+  const status = current >= needed
+    ? `<span class="training-ok">Preparado</span>`
+    : `<span class="training-low">Le falta entrenamiento</span>`;
+  const advice = current >= needed
+    ? ''
+    : `<p class="game-tip">${escapeHtml(glob.name)} tiene ${current} de entrenamiento y aquí se recomiendan ${needed}. Entrénalo en casa con ${TOY_HINT[competition.id] ?? 'sus juguetes'}; sin entrenar irá más lento y le costará atrapar o hacer caso.</p>`;
+  return `<div class="training-check"><div><strong>Entrenamiento</strong>${status}</div><em class="mini-meter"><i style="width:${ratio * 100}%;background:${current >= needed ? 'var(--green)' : '#ff6575'}"></i></em><small>${current} / ${needed} recomendado</small></div>${advice}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Comentarios en directo                                              */
+/* ------------------------------------------------------------------ */
+
+// Bombot retransmite la prueba y comenta cómo ve a tu Glob. A veces habla un rival,
+// y NOelia puede intentar robarle la retransmisión (cosa que a Bombot no le hace gracia).
+function buildCommentary({ glob, competition, rivals, levelIndex }) {
+  const name = glob.name;
+  const training = getTrainingFor(glob, PERFORMANCE_KEY[competition.id] ?? 'race');
+  const needed = RECOMMENDED_TRAINING[levelIndex] ?? 50;
+  const friendship = glob.needs?.friendship ?? 0;
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const bombot = (text, mood = 'normal') => ({ speaker: 'Bombot', kind: mood === 'angry' ? 'bombot-angry' : 'bombot', text });
+
+  const aboutGlob = [];
+  if (training < needed * 0.7) aboutGlob.push(`${name} parece algo nervioso… ¿habrá entrenado lo suficiente?`, `Veo a ${name} un poco perdido. ¡Ánimo, que se puede!`);
+  else if (training >= needed) aboutGlob.push(`¡Qué concentración la de ${name}! Se nota el entrenamiento.`, `${name} llega en plena forma. ¡Esto promete!`);
+  else aboutGlob.push(`${name} está preparado, aunque le vendría bien algo más de entrenamiento.`);
+  if (friendship >= 65) aboutGlob.push(`Mirad qué compenetrados están ${name} y su cuidador.`);
+  else if (friendship < 30) aboutGlob.push(`${name} y su cuidador todavía se están conociendo. ¡Paciencia!`);
+  aboutGlob.push(`¿Podrá ${name} superar la prueba? ¡Enseguida lo veremos!`);
+
+  const lines = [
+    bombot(`¡Seguimos en directo desde ${competition.name}!`),
+    bombot(pick(aboutGlob)),
+    bombot(pick(['¡El público no se pierde ni un detalle!', '¡Qué ambiente hay hoy en la pista!', '¡Esto está que arde!'])),
+    bombot(pick(aboutGlob)),
+  ];
+
+  const genericRivals = rivals.filter((rival) => !rival.bot.isBombot && rival.bot.style !== 'cruel');
+  if (genericRivals.length) {
+    const rival = pick(genericRivals);
+    lines.splice(2, 0, { speaker: rival.bot.name, kind: 'rival', text: pick([`¡Vamos, ${rival.glob.name}, tú puedes!`, `Ese ${name} no lo hace nada mal…`, `¡Hoy nos llevamos el premio!`]) });
+  }
+
+  // NOelia roba la retransmisión: siempre si compite, y a veces aunque solo esté mirando.
+  const noeliaCompetes = rivals.some((rival) => rival.bot.style === 'cruel');
+  if (noeliaCompetes || Math.random() < 0.2) {
+    const cruel = training < needed ? `¿Eso es entrenar? ${name} no está listo ni de broma.` : `${name} no está mal… para ser de quien es.`;
+    lines.splice(3, 0,
+      { speaker: 'NOelia', kind: 'noelia', text: 'NO. A partir de ahora retransmito yo.' },
+      { speaker: 'NOelia', kind: 'noelia', text: cruel },
+      bombot('¡NOelia! ¡Devuélveme el micrófono ahora mismo!', 'angry'),
+      { speaker: 'NOelia', kind: 'noelia', text: 'NO.' },
+      bombot('Disculpad la interrupción. Ejem… ¡seguimos!', 'angry'));
+  }
+  return lines;
+}
+
+function startCommentary(ui, context) {
+  const lines = buildCommentary(context);
+  const box = document.createElement('div');
+  box.className = 'commentary';
+  box.setAttribute('aria-live', 'polite');
+  ui.body.prepend(box);
+  let index = 0;
+  const show = () => {
+    const line = lines[index % lines.length];
+    box.className = `commentary commentary--${line.kind}`;
+    box.innerHTML = `<strong>${escapeHtml(line.speaker)}</strong><span>${escapeHtml(line.text)}</span>`;
+    index += 1;
+  };
+  show();
+  const timer = setInterval(show, 4200);
+  ui.onDispose(() => clearInterval(timer));
+  return () => clearInterval(timer);
 }
 
 function rivalList(rivals) {
@@ -85,9 +181,17 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
     ui.onDispose(dispose);
 
     const isFrisbee = kind === 'frisbee';
-    const perf = getPerformance(glob, 'ball');
-    const maxSpeed = 6 + perf * 10;
-    const reaction = 0.2 + (1 - perf) * 0.45;
+    // Velocidad: la pelota. Recogida: el frisbee. Concentración: la cuerda.
+    const training = getTraining(glob);
+    const perf = getPerformance(glob, kind);
+    const maxSpeed = 3.5 + training.speed * 8.5 + perf * 3;
+    const reaction = 0.15 + (1 - training.focus) * 0.6;
+    const catchRadius = 0.8 + training.catch * 1.4;
+    const catchChance = 0.35 + training.catch * 0.65;
+    // Sin concentración se distrae a menudo o no quiere devolver lo que atrapa.
+    const distractChance = Math.max(0.04, 0.45 - training.focus * 0.5);
+    const refuseChance = Math.max(0.02, 0.25 - training.focus * 0.3);
+    let catches = 0;
     const gravity = isFrisbee ? 4.2 : 9.8;
     const launchSpeed = isFrisbee ? 15 : 24;
     const startX = 4;
@@ -129,7 +233,7 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
 
     const launch = (pull) => {
       const { vx, vy } = preview(pull);
-      proj = { x: startX + 1, y: 1.3, vx, vy, bounces: 0, landed: false, landedFor: 0, done: false };
+      proj = { x: startX + 1, y: 1.3, vx, vy, bounces: 0, landed: false, landedFor: 0, done: false, distracted: Math.random() < distractChance, attempted: false };
       gx = startX;
       flightTime = 0;
       phase = 'flight';
@@ -138,7 +242,13 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
 
     const endThrow = (caught, reason) => {
       let points = 0;
+      if (!caught && proj.distracted) reason = `¡${glob.name} se ha distraído y no ha ido a por él!`;
+      if (caught && Math.random() < refuseChance) {
+        caught = false;
+        reason = `Lo ha atrapado… pero no quiere devolverlo. ¡Sin puntos!`;
+      }
       if (caught) {
+        catches += 1;
         points = Math.round(Math.min(100, proj.x * 1.7));
         message = `¡Atrapado a ${proj.x.toFixed(1)} m! +${points}`;
         jumpTimer = 0.5;
@@ -185,17 +295,24 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
             }
           }
         }
-        // Movimiento del Glob.
+        // Movimiento del Glob. Si se ha distraído, apenas se mueve.
         if (flightTime >= reaction) {
           const target = proj.landed ? proj.x : proj.x + proj.vx * 0.25;
           const delta = target - gx;
-          gx += Math.sign(delta) * Math.min(Math.abs(delta), maxSpeed * h);
+          const speed = proj.distracted ? maxSpeed * 0.15 : maxSpeed;
+          gx += Math.sign(delta) * Math.min(Math.abs(delta), speed * h);
         }
         // Solo cuenta como atrapado cuando el objeto ya ha volado unos metros.
-        const reach = flightTime > 0.35 && proj.x - startX > 4
-          && proj.y <= (isFrisbee ? 3.6 : 3) && Math.abs(gx - proj.x) <= 1.8;
+        const reach = !proj.attempted && flightTime > 0.35 && proj.x - startX > 4
+          && proj.y <= (isFrisbee ? 3.6 : 3) && Math.abs(gx - proj.x) <= catchRadius;
         if (reach) {
-          endThrow(true);
+          // Con poca recogida, el objeto se le escapa aunque llegue a tiempo.
+          proj.attempted = true;
+          if (Math.random() < catchChance) {
+            endThrow(true);
+          } else {
+            endThrow(false, '¡Se le ha escapado de las manos!');
+          }
           return;
         }
         if (isFrisbee && proj.landed && proj.landedFor > 0.9) {
@@ -212,7 +329,7 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
         const base = 16 + levelIndex * 11 + rival.strength * 16;
         return { ...rival, score: Math.round(clamp(base + jitter(), 8, 99)) };
       });
-      resolve({ score: Math.round(average), results, rivalScores });
+      resolve({ score: Math.round(average), results, rivalScores, catches });
     };
 
     const pointerPos = (event) => {
@@ -259,7 +376,8 @@ function playThrowGame(ui, { glob, rivals, kind, levelIndex }) {
         c.fillRect(p.x, groundY(), 2, 12);
         c.fillText(`${meters} m`, p.x, groundY() + 26);
       }
-      drawGlobSprite(c, glob, toScreen(gx, 0).x, groundY() + 4, 86, { squash: jumpTimer > 0 ? 1.08 : 1 });
+      // Los Globs miran a la izquierda: se giran cuando el objeto está a su derecha (a su espalda).
+      drawGlobSprite(c, glob, toScreen(gx, 0).x, groundY() + 4, 86, { squash: jumpTimer > 0 ? 1.08 : 1, flip: Boolean(proj && proj.x > gx + 0.3) });
       if (aim) {
         const pull = { x: aim.start.x - aim.current.x, y: aim.start.y - aim.current.y };
         const { vx, vy, power } = preview(pull);
@@ -363,6 +481,10 @@ function playRaceGame(ui, { glob, rivals, levelIndex, mode }) {
     const swim = mode === 'swim';
     let perf = getPerformance(glob, swim ? 'swim' : 'race');
     if (swim) perf = perf * 0.6 + ((glob.skills?.swim ?? 0) / 100) * 0.4;
+    const distractRate = Math.max(0.05, 0.6 - getTraining(glob).focus * 0.65);
+    let distractedUntil = -1;
+    // Cansancio: va perdiendo velocidad a lo largo de la carrera (los eléctricos, mucho).
+    const fatigue = getFatigue(glob);
     const LENGTH = 120;
     const zones = [0.2, 0.47, 0.74].map((fraction) => ({ start: LENGTH * fraction, length: 15, used: false }));
     const runners = [
@@ -436,7 +558,7 @@ function playRaceGame(ui, { glob, rivals, levelIndex, mode }) {
       runners.forEach((runner, index) => {
         const bob = elapsed > 0 && runner.finished == null ? Math.abs(Math.sin(elapsed * 9 + index)) * 5 : 0;
         const y = (index + 1) * laneHeight() - 6 - bob;
-        drawGlobSprite(c, runner.glob, trackX(runner.x), y, Math.min(laneHeight() * 1.2, 96));
+        drawGlobSprite(c, runner.glob, trackX(runner.x), y, Math.min(laneHeight() * 1.2, 96), { flip: true });
         c.fillStyle = runner.isPlayer ? '#1f2128' : 'rgba(31,33,40,.6)';
         c.font = '800 10px DM Sans, sans-serif';
         c.textAlign = 'left';
@@ -464,7 +586,17 @@ function playRaceGame(ui, { glob, rivals, levelIndex, mode }) {
         runners.forEach((runner) => {
           if (runner.finished != null) return;
           let speed = runner.base;
-          if (runner.isPlayer) speed *= elapsed < boostUntil ? 1.4 : 1;
+          if (runner.isPlayer) {
+            speed *= elapsed < boostUntil ? 1.4 : 1;
+            // Sin concentración se para de vez en cuando a mirar otra cosa.
+            speed *= 1 - (runner.x / LENGTH) * fatigue;
+            if (elapsed < distractedUntil) speed *= 0.2;
+            else if (Math.random() < distractRate * dt) {
+              distractedUntil = elapsed + 0.9;
+              flash = '¡Se distrae!';
+              flashTimer = 0.9;
+            }
+          }
           else speed *= 1 + 0.08 * Math.sin(elapsed * 0.9 + runner.phase);
           runner.x += speed * dt;
           if (runner.x >= LENGTH) {
@@ -530,7 +662,18 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
     const { context: c, size, dispose } = setupCanvas(canvas, 0.5, 260, 380);
     ui.onDispose(dispose);
 
-    const perf = getPerformance(glob, 'race');
+    const perf = getPerformance(glob, 'obstacle');
+    // Sin concentración, a veces no hace caso a la orden de saltar o agacharse.
+    const ignoreChance = Math.max(0.03, 0.35 - getTraining(glob).focus * 0.4);
+    // Familia Marina: a veces hace trampa en vez de fallar. Haunted Pirate Glob atraviesa casi siempre.
+    const cheatChance = getSpecies(glob.speciesId).cheater ? ((glob.evolution ?? 0) >= 3 ? 0.9 : 0.35) : 0;
+    let cheats = 0;
+    const tryCheat = (text) => {
+      if (Math.random() >= cheatChance) return false;
+      cheats += 1;
+      note(text);
+      return true;
+    };
     const course = buildCourse(levelIndex);
     const needSwim = WATER_SKILL_NEEDED[levelIndex] ?? 0;
     const swimSkill = glob.skills?.swim ?? 0;
@@ -548,12 +691,24 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
     let finished = false;
     let finishTime = null;
 
+    let ignoredUntil = -1;
+    const obeys = () => {
+      if (elapsed < ignoredUntil) return false;
+      if (Math.random() < ignoreChance) {
+        ignoredUntil = elapsed + 0.4;
+        note('¡No te ha hecho caso!');
+        return false;
+      }
+      return true;
+    };
     const jump = () => {
       if (elapsed < 0 || finished || jumpT >= 0 || duckT >= 0) return;
+      if (!obeys()) return;
       jumpT = 0;
     };
     const duck = () => {
       if (elapsed < 0 || finished || jumpT >= 0 || duckT >= 0) return;
+      if (!obeys()) return;
       duckT = 0;
     };
     ui.body.querySelector('[data-jump]').addEventListener('click', jump);
@@ -637,7 +792,7 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
       let squash = 1;
       if (duckT >= 0) squash = 0.62;
       const lift = height * (groundY() - 60) / 14;
-      drawGlobSprite(c, glob, playerX(), groundY() + 4 - lift, 92, { squash });
+      drawGlobSprite(c, glob, playerX(), groundY() + 4 - lift, 92, { squash, flip: true });
       c.fillStyle = 'rgba(31,33,40,.15)';
       c.fillRect(24, 12, width - 48, 8);
       c.fillStyle = '#45bf7f';
@@ -677,9 +832,11 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
           obstacle.resolved = true;
           if (obstacle.type === 'hurdle') {
             if (height > 0.7) note('¡Salto limpio!');
+            else if (tryCheat('¡Atraviesa la valla haciendo trampa!')) { /* sin tropiezo */ }
             else note('¡Tropiezo!', 0.3, 1.1);
           } else if (obstacle.type === 'tunnel') {
             if (duckT >= 0) note('¡Bien agachado!');
+            else if (tryCheat('¡Se cuela por el túnel haciendo trampa!')) { /* sin golpe */ }
             else note('¡Golpe en la cabeza!', 0.3, 1.1);
           } else if (swimSkill >= needSwim) {
             note('¡Nada con soltura!', 0.7, 1.4);
@@ -701,7 +858,9 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
             return { name: rival.glob.name, time: course.length / (6.5 + rival.strength * 3.5) + fails * 1.0 + rand(0, 1.5) };
           });
           const placements = [{ name: `${glob.name} (tú)`, time: finishTime, isPlayer: true }, ...rivalTimes.map((entry) => ({ ...entry, isPlayer: false }))].sort((a, b) => a.time - b.time);
-          resolve({ time: finishTime, score: Math.round(2000 / Math.max(1, finishTime)), won: placements[0].isPlayer, placements });
+          // Detección de trampas: cuantas más haga, más probable es que le pillen.
+          const caught = cheats > 0 && Math.random() < 1 - 0.45 ** cheats;
+          resolve({ time: finishTime, score: caught ? 0 : Math.round(2000 / Math.max(1, finishTime)), won: !caught && placements[0].isPlayer, placements, cheats, disqualified: caught });
           return;
         }
       }
@@ -718,11 +877,19 @@ function playObstacleGame(ui, { glob, rivals, levelIndex }) {
 
 function battleStats(glob, level) {
   const evolution = glob.evolution ?? 0;
+  // Diferencias de familia: IEx. pega muy fuerte pero es lenta; Granate aguanta muchísimo.
+  const family = {
+    red: { spd: 2 },
+    explosive: { atk: 5, spd: -4 },
+    garnet: { def: 5, maxHp: 15, atk: 2, spd: -1 },
+    electric: { spd: 4, def: -2 },
+    orange: { atk: 1, def: 1 },
+  }[glob.speciesId] ?? {};
   return {
-    maxHp: 60 + level * 7 + evolution * 12,
-    atk: 10 + level * 2 + evolution * 3,
-    def: 10 + level * 2 + evolution * 3,
-    spd: 10 + level + evolution * 2 + (glob.speciesId === 'red' ? 2 : 0),
+    maxHp: 60 + level * 7 + evolution * 12 + (family.maxHp ?? 0),
+    atk: 10 + level * 2 + evolution * 3 + (family.atk ?? 0),
+    def: 10 + level * 2 + evolution * 3 + (family.def ?? 0),
+    spd: 10 + level + evolution * 2 + (family.spd ?? 0),
   };
 }
 
@@ -739,7 +906,12 @@ function playBattle(ui, { glob, rival, level }) {
     const playerMoves = getEquippedMoves(glob).map((id) => getMove(glob.speciesId, id));
 
     const fighters = {
-      you: { glob, name: glob.name, level: glob.level ?? 1, ...battleStats(glob, glob.level ?? 1), stages: { atk: 0, def: 0, acc: 0 } },
+      you: (() => {
+        const stats = battleStats(glob, glob.level ?? 1);
+        const training = getTraining(glob);
+        // Concentración: más puntería. Velocidad: ataca antes.
+        return { glob, name: glob.name, level: glob.level ?? 1, ...stats, spd: stats.spd + Math.round(training.speed * 8) - 3, accBonus: 0.8 + training.focus * 0.25, stages: { atk: 0, def: 0, acc: 0 } };
+      })(),
       foe: { glob: foeGlob, name: foeGlob.name, level: level.battleLevel, ...battleStats(foeGlob, level.battleLevel), stages: { atk: 0, def: 0, acc: 0 } },
     };
     fighters.you.hp = fighters.you.maxHp;
@@ -803,7 +975,7 @@ function playBattle(ui, { glob, rival, level }) {
       say(`${attacker.name} usa ${move.name}.`);
       await wait(550);
       if (disposed) return;
-      const accuracy = (move.accuracy / 100) * clamp(1 + 0.2 * attacker.stages.acc, 0.4, 1.4);
+      const accuracy = (move.accuracy / 100) * clamp(1 + 0.2 * attacker.stages.acc, 0.4, 1.4) * (attacker.accBonus ?? 1);
       if (Math.random() > accuracy) {
         say('¡Pero falla!');
         await wait(450);
@@ -924,6 +1096,7 @@ export async function startCompetition(env, competitionId, levelIndex) {
       <h3 class="game-subtitle">Participantes</h3>
       <div class="rival-list"><div class="rival-chip is-player"><img src="${getGlobArt(glob)}" alt="" /><span><strong>${escapeHtml(glob.name)}</strong><small>Tú</small></span></div></div>
       ${rivalList(rivals)}
+      ${renderTrainingCheck(glob, competition, levelIndex)}
       ${competition.id === 'battle' ? `<p class="game-tip">Llevas ${getEquippedMoves(glob).length} movimientos equipados. Puedes cambiarlos en la ficha de tu Glob.</p>` : ''}
       <p class="game-tip">Premio de primera victoria: ${level.rewards.pycoins} PyCoins y ${level.rewards.globets} Globets.</p>`,
     [{ id: 'start', label: 'Empezar' }, { id: 'cancel', label: 'Salir', primary: false }]);
@@ -931,23 +1104,32 @@ export async function startCompetition(env, competitionId, levelIndex) {
 
     let outcome;
     let detailsHtml = '';
+    // La prueba ya ha montado su pantalla al crearse: se añade encima la retransmisión en directo.
+    const live = (game) => {
+      startCommentary(ui, { glob, competition, rivals, levelIndex });
+      return game;
+    };
     const playerRow = { name: `${glob.name} (tú)`, isPlayer: true };
 
     if (competition.id === 'frisbee' || competition.id === 'ball') {
-      const result = await playThrowGame(ui, { glob, rivals, kind: competition.id, levelIndex });
+      const result = await live(playThrowGame(ui, { glob, rivals, kind: competition.id, levelIndex }));
+      // Atrapar en competición también entrena: el frisbee la recogida y la pelota la velocidad.
+      if (result.catches && env.trainGlob) env.trainGlob(glob, competition.id === 'frisbee' ? { catch: result.catches * 0.8 } : { speed: result.catches * 0.6, catch: result.catches * 0.3 });
       const rows = [{ ...playerRow, score: result.score }, ...result.rivalScores.map((rival) => ({ name: rival.glob.name, score: rival.score, isPlayer: false }))].sort((a, b) => b.score - a.score);
       outcome = { won: rows[0].isPlayer, score: result.score };
       detailsHtml = `<p>Lanzamientos: ${result.results.map((points) => (points ? `${points} pts` : 'fallo')).join(' · ')}</p>${describeScores(rows)}`;
     } else if (competition.id === 'race' || competition.id === 'aquatic') {
-      const result = await playRaceGame(ui, { glob, rivals, levelIndex, mode: competition.id === 'aquatic' ? 'swim' : 'run' });
+      const result = await live(playRaceGame(ui, { glob, rivals, levelIndex, mode: competition.id === 'aquatic' ? 'swim' : 'run' }));
       outcome = { won: result.won, score: result.score };
       detailsHtml = describePlacements(result.placements);
     } else if (competition.id === 'obstacle') {
-      const result = await playObstacleGame(ui, { glob, rivals, levelIndex });
+      const result = await live(playObstacleGame(ui, { glob, rivals, levelIndex }));
       outcome = { won: result.won, score: result.score };
-      detailsHtml = describePlacements(result.placements);
+      detailsHtml = result.disqualified
+        ? `<p class="form-error">¡Descalificado! El sistema de detección ha pillado a ${escapeHtml(glob.name)} haciendo trampas ${result.cheats} ${result.cheats === 1 ? 'vez' : 'veces'}.</p>${describePlacements(result.placements.filter((entry) => !entry.isPlayer))}`
+        : `${result.cheats ? `<p class="game-tip">${escapeHtml(glob.name)} ha hecho ${result.cheats} ${result.cheats === 1 ? 'trampa' : 'trampas'} sin que le pillaran… esta vez.</p>` : ''}${describePlacements(result.placements)}`;
     } else {
-      const result = await playBattle(ui, { glob, rival: rivals[0], level });
+      const result = await live(playBattle(ui, { glob, rival: rivals[0], level }));
       outcome = { won: result.won, score: result.score };
       detailsHtml = `<p>Turnos: ${result.turns} · Vitalidad restante: ${result.hpLeft}%</p>`;
     }

@@ -3,6 +3,7 @@ import { SOUNDTRACK, SOUNDTRACK_GROUP, getTrackDuration } from './soundtrack-dat
 import { SOUNDTRACK_FILES } from './soundtrack-files.js';
 import { MUSIC_REJECTION_MESSAGES, analyzeMusic, checkMusicFile, checkMusicUrl } from './audio-check.js';
 import { pauseMusic, resumeMusic } from './music.js';
+import { canJumpRope } from './world-data.js';
 import {
   clamp,
   drawGlobSprite,
@@ -109,6 +110,7 @@ async function loadAudioBuffer(arrayBuffer) {
 export async function startRhythm(env) {
   const glob = env.getGlob();
   const rope = getBestRope(env.state);
+  if (!canJumpRope(glob)) env.bombot(`${glob.name} pesa tanto que no puede saltar la cuerda. Puedes intentarlo… pero no despegará del suelo.`);
   if (!rope) {
     env.bombot('Necesitas una cuerda en tu mochila para jugar a la Cuerda Rítmica. Hay una en el supermercado.');
     return;
@@ -296,6 +298,12 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
 
     const press = () => {
       if (finished) return;
+      // Nuclear Glob pesa demasiado: lo intenta, pero no despega del suelo.
+      if (!canJumpRope(glob)) {
+        flash = '¡Pesa demasiado para saltar!';
+        flashTimer = 0.6;
+        return;
+      }
       const now = player.getTime();
       if (now - jumpStart < JUMP_DURATION * 0.6) return;
       jumpStart = now;

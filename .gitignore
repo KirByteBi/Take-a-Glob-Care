@@ -8,6 +8,7 @@ src.backup-*/
 
 # Documentos de planificación (solo en local)
 COMO DEBE SER GLOB CARE*.txt
+== MEJORAS*.txt
 ESTADO-IMPLEMENTACION.md
 PENDIENTE.md
 

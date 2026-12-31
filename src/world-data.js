@@ -26,7 +26,7 @@ export const COMPETITIONS = [
     description: 'Como el frisbee, pero la pelota solo puede botar dos veces. Si toca el suelo por tercera vez, es un fallo.',
   },
   {
-    id: 'race', name: 'Carrera limpia', icon: '➜', activity: 'race', unlocks: ['food', 'drink'],
+    id: 'race', name: 'Carrera limpia', icon: '➜', activity: 'race', unlocks: ['food', 'drink', 'bone'],
     description: 'Gana quien llegue antes a la meta. En los tramos de ánimo, acaricia a tu Glob para que esprinte.',
   },
   {
@@ -76,16 +76,88 @@ const FAMILY_ACTIVITY_BONUS = {
   white: { walk: 0.08, ball: 0.04, race: 0.02 },
   gray: { battle: 0.06, race: 0.02 },
   pink: { ball: 0.03, battle: 0.03, race: 0.03 },
+  // Trabajadores: siempre rinden de más.
+  orange: { ball: 0.05, race: 0.05, battle: 0.05, swim: 0.05, walk: 0.05 },
+  // Lentos y pesados, pero devastadores en combate.
+  explosive: { battle: 0.12, race: -0.12, ball: -0.06, swim: -0.08 },
+  marine: { race: 0.04, battle: 0.04, swim: 0.08 },
+  // Hiperactivos: más rápidos, pero se cansan (ver getFatigue).
+  electric: { race: 0.08, ball: 0.06, walk: 0.1 },
+  // Muy resistentes en combate, algo más lentos.
+  garnet: { battle: 0.08, race: -0.02 },
 };
 
+// Cansancio a lo largo de una carrera (0 = no se cansa). Lo compensa el aguante.
+export function getFatigue(glob) {
+  const endurance = Math.max(0, Math.min(1, (glob.training?.endurance ?? 0) / 100));
+  const base = { electric: 0.4, explosive: 0.15, garnet: 0.02 }[glob.speciesId] ?? 0.12;
+  return base * (1 - endurance * 0.8);
+}
+
+// Nuclear Glob (forma 3 de Instantánea Explosiva) pesa tanto que no puede saltar la cuerda.
+export function canJumpRope(glob) {
+  return !(glob.speciesId === 'explosive' && (glob.evolution ?? 0) >= 2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Entrenamiento                                                       */
+/* ------------------------------------------------------------------ */
+
+// Cada juguete entrena una cualidad (0–100):
+// - catch (recogida): el frisbee. Lo fácil que le resulta atrapar un objeto.
+// - speed (velocidad): la pelota. Lo rápido que corre.
+// - focus (concentración): la cuerda. Lo rápido que reacciona y lo poco que se distrae.
+export const TRAINING_STATS = [
+  { id: 'catch', label: 'Recogida', toy: 'frisbee', description: 'Se entrena con frisbees. Atrapa los objetos con más facilidad.' },
+  { id: 'speed', label: 'Velocidad', toy: 'ball', description: 'Se entrena con pelotas. Corre más rápido.' },
+  { id: 'focus', label: 'Concentración', toy: 'rope', description: 'Se entrena con cuerdas. Reacciona antes y se distrae menos.' },
+  { id: 'endurance', label: 'Aguante', toy: 'bone', description: 'Se entrena con huesos. Se cansa menos en las competiciones.' },
+];
+
+// Lo que más pesa en cada competición.
+const TRAINING_WEIGHTS = {
+  frisbee: { catch: 0.55, focus: 0.25, speed: 0.2 },
+  ball: { catch: 0.4, speed: 0.4, focus: 0.2 },
+  race: { speed: 0.7, focus: 0.3 },
+  obstacle: { speed: 0.45, focus: 0.55 },
+  swim: { speed: 0.6, focus: 0.4 },
+  battle: { focus: 0.6, speed: 0.4 },
+};
+
+const ACTIVITY_XP = { frisbee: 'ball', ball: 'ball', race: 'race', obstacle: 'race', swim: 'swim', battle: 'battle' };
+const ACTIVITY_FAMILY = { frisbee: 'ball', ball: 'ball', race: 'race', obstacle: 'race', swim: 'swim', battle: 'battle' };
+
+export function getTraining(glob) {
+  const training = glob.training ?? {};
+  return {
+    catch: Math.max(0, Math.min(1, (training.catch ?? 0) / 100)),
+    speed: Math.max(0, Math.min(1, (training.speed ?? 0) / 100)),
+    focus: Math.max(0, Math.min(1, (training.focus ?? 0) / 100)),
+  };
+}
+
+// Rendimiento de 0 a 1 en una competición. Sin entrenar ronda 0,15–0,2: insuficiente incluso
+// para Novato (rivales ~0,3). El entrenamiento es lo que más pesa.
 export function getPerformance(glob, activity) {
-  const xp = glob.xp?.[activity] ?? 0;
+  const weights = TRAINING_WEIGHTS[activity] ?? TRAINING_WEIGHTS.race;
+  const training = getTraining(glob);
+  const trained = Object.entries(weights).reduce((sum, [stat, weight]) => sum + training[stat] * weight, 0);
+  const xp = glob.xp?.[ACTIVITY_XP[activity] ?? activity] ?? 0;
   const xpPart = Math.min(1, xp / 400);
   const friendship = (glob.needs?.friendship ?? 0) / 100;
   const care = ['food', 'water', 'clean', 'fun'].reduce((sum, key) => sum + (glob.needs?.[key] ?? 0), 0) / 400;
   const evolution = Math.min(1, (glob.evolution ?? 0) / 3);
-  const familyBonus = FAMILY_ACTIVITY_BONUS[glob.speciesId]?.[activity] ?? 0;
-  return Math.max(0.05, Math.min(1, 0.12 + xpPart * 0.36 + friendship * 0.2 + care * 0.14 + evolution * 0.16 + familyBonus));
+  const familyBonus = FAMILY_ACTIVITY_BONUS[glob.speciesId]?.[ACTIVITY_FAMILY[activity] ?? activity] ?? 0;
+  return Math.max(0.05, Math.min(1, 0.04 + trained * 0.62 + xpPart * 0.08 + friendship * 0.1 + care * 0.08 + evolution * 0.08 + familyBonus));
+}
+
+// Entrenamiento recomendado (media de las cualidades que pesan) para cada nivel de competición.
+export const RECOMMENDED_TRAINING = [20, 38, 55, 72, 88];
+
+export function getTrainingFor(glob, activity) {
+  const weights = TRAINING_WEIGHTS[activity] ?? TRAINING_WEIGHTS.race;
+  const training = getTraining(glob);
+  return Math.round(Object.entries(weights).reduce((sum, [stat, weight]) => sum + training[stat] * weight, 0) * 100);
 }
 
 /* ------------------------------------------------------------------ */
@@ -183,11 +255,11 @@ const CONSOLING_OBSERVATIONS = {
 
 export function getBotGlob(bot, state, forcedEvolution = null) {
   // Bombot elige al azar cuál de sus Globs le acompaña.
-  const speciesId = bot.speciesOptions
+  const speciesId = bot.speciesOptions?.length
     ? bot.speciesOptions[Math.floor(Math.random() * bot.speciesOptions.length)]
     : bot.speciesId;
   // Índice de la última forma de cada familia (blue, white, gray y pink tienen tres formas).
-  const maxForm = { green: 3, red: 2, yellow: 2, black: 3 }[speciesId] ?? 2;
+  const maxForm = { green: 3, red: 2, yellow: 2, black: 3, orange: 3, marine: 3 }[speciesId] ?? 2;
   const growth = Math.floor((state?.progression?.globalXp ?? 0) / 350);
   const evolution = Math.max(0, Math.min(maxForm, forcedEvolution ?? bot.baseEvolution + growth));
   const level = Math.min(20, 4 + evolution * 4 + Math.floor(growth * 1.5));
@@ -350,6 +422,54 @@ const FAMILY_MOVES = {
     { id: 'presente', name: 'Presente absoluto', power: 0, accuracy: 100, effect: 'buff', stat: 'atk+def', stages: 1, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Se concentra en el ahora: sube ataque y defensa. Exclusivo desde la segunda forma.' },
     { id: 'futuro', name: 'Golpe del futuro', power: 105, accuracy: 85, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Un ataque que llega desde el futuro. Exclusivo de la última forma.' },
   ],
+  // Familia Naranja: oficios. Golpes de herramienta y trabajo en equipo.
+  orange: [
+    { id: 'martillazo', name: 'Martillazo', power: 55, accuracy: 100, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un golpe certero con el martillo.' },
+    { id: 'horas-extra', name: 'Horas extra', power: 0, accuracy: 100, effect: 'buff', stat: 'atk', stages: 1, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Trabaja de más y sube su ataque.' },
+    { id: 'alto-ahi', name: '¡Alto ahí!', power: 0, accuracy: 95, effect: 'debuff', stat: 'atk', stages: 1, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Detiene al rival y baja su ataque.' },
+    { id: 'tablon', name: 'Tablonazo', power: 80, accuracy: 90, effect: 'damage', unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Un tablón directo al rival. Exclusivo desde la segunda forma.' },
+    { id: 'drop', name: 'Bajo potente', power: 105, accuracy: 85, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 3 }, description: 'El bajo retumba en todo el campo. Exclusivo del DJ Glob.' },
+  ],
+  // Instantánea Explosiva: muy dañinos, pero se resienten.
+  explosive: [
+    { id: 'mecha', name: 'Mecha corta', power: 65, accuracy: 90, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Explota antes de lo previsto.' },
+    { id: 'polvora', name: 'Pólvora', power: 0, accuracy: 100, effect: 'buff', stat: 'atk', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Se carga de pólvora y sube mucho su ataque.' },
+    { id: 'onda-expansiva', name: 'Onda expansiva', power: 90, accuracy: 85, effect: 'damage', recoil: 0.15, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Una explosión que también le afecta un poco.' },
+    { id: 'dinamita', name: 'Dinamita', power: 115, accuracy: 80, effect: 'damage', recoil: 0.2, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Una carga de TNT. Exclusivo desde la segunda forma.' },
+    { id: 'fision', name: 'Fisión', power: 150, accuracy: 70, effect: 'damage', recoil: 0.3, unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Devastador. Exclusivo del Nuclear Glob.' },
+  ],
+  // Familia Marrón: constancia. Se curan y se refuerzan.
+  brown: [
+    { id: 'semilla', name: 'Lanzasemillas', power: 50, accuracy: 100, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Una ráfaga de semillas.' },
+    { id: 'raices-hondas', name: 'Raíces hondas', power: 0, accuracy: 100, effect: 'buff', stat: 'def', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Echa raíces y sube mucho su defensa.' },
+    { id: 'fotosintesis', name: 'Fotosíntesis', power: 0, accuracy: 100, effect: 'heal', amount: 0.35, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Recupera un 35 % de su vitalidad al sol.' },
+    { id: 'abono', name: 'Abono', power: 60, accuracy: 100, effect: 'drain', drain: 0.5, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Absorbe fuerzas del rival. Exclusivo desde la segunda forma.' },
+    { id: 'floracion', name: 'Floración', power: 95, accuracy: 90, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Una explosión de pétalos. Exclusivo del Flower Glob.' },
+  ],
+  // Familia Marina: piratas tramposos.
+  marine: [
+    { id: 'sable', name: 'Sablazo', power: 60, accuracy: 95, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un corte rápido de sable.' },
+    { id: 'jugarreta', name: 'Jugarreta', power: 0, accuracy: 90, effect: 'debuff', stat: 'def', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Una trampa sucia que baja mucho la defensa rival.' },
+    { id: 'abordaje', name: 'Abordaje', power: 85, accuracy: 85, effect: 'damage', recoil: 0.1, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Se lanza sin pensarlo y se resiente un poco.' },
+    { id: 'botin', name: 'Botín', power: 60, accuracy: 100, effect: 'drain', drain: 0.6, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Le roba fuerzas al rival. Exclusivo desde la segunda forma.' },
+    { id: 'maldicion', name: 'Maldición pirata', power: 110, accuracy: 80, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 3 }, description: 'Una maldición de ultratumba. Exclusivo del Haunted Pirate Glob.' },
+  ],
+  // Instantánea Stuneadora: rápidos y eléctricos.
+  electric: [
+    { id: 'chispazo', name: 'Chispazo', power: 55, accuracy: 100, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Una descarga muy rápida.' },
+    { id: 'aturdir', name: 'Aturdir', power: 0, accuracy: 90, effect: 'debuff', stat: 'acc', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Aturde al rival y baja mucho su precisión.' },
+    { id: 'sobrecarga', name: 'Sobrecarga', power: 0, accuracy: 100, effect: 'buff', stat: 'atk', stages: 2, unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Se sobrecarga y sube mucho su ataque.' },
+    { id: 'rayo', name: 'Rayo', power: 85, accuracy: 90, effect: 'damage', unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Un rayo directo. Exclusivo desde la segunda forma.' },
+    { id: 'nucleo', name: 'Núcleo cargado', power: 115, accuracy: 80, effect: 'damage', recoil: 0.2, unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'Descarga todo su núcleo. Exclusivo del Corecharger Glob.' },
+  ],
+  // Familia Granate: resistencia volcánica.
+  garnet: [
+    { id: 'roca', name: 'Pedrada', power: 55, accuracy: 95, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un fragmento de roca volcánica.' },
+    { id: 'coraza', name: 'Coraza de obsidiana', power: 0, accuracy: 100, effect: 'buff', stat: 'def', stages: 2, unlock: { level: 5, friendship: 35, evolution: 0 }, description: 'Se endurece y sube mucho su defensa.' },
+    { id: 'magma', name: 'Magma', power: 70, accuracy: 95, effect: 'damage', unlock: { level: 7, friendship: 45, evolution: 0 }, description: 'Una ola de magma.' },
+    { id: 'aguante', name: 'Aguante', power: 0, accuracy: 100, effect: 'heal', amount: 0.4, unlock: { level: 10, friendship: 60, evolution: 1 }, description: 'Recupera un 40 % de su vitalidad. Exclusivo desde la segunda forma.' },
+    { id: 'erupcion-volcanica', name: 'Erupción volcánica', power: 105, accuracy: 85, effect: 'damage', unlock: { level: 13, friendship: 72, evolution: 2 }, description: 'El volcán despierta. Exclusivo del Volcano Glob.' },
+  ],
   // Familia Rosa: videojuegos. Combos y golpes críticos.
   pink: [
     { id: 'pixelazo', name: 'Pixelazo', power: 55, accuracy: 95, effect: 'damage', unlock: { level: 3, friendship: 25, evolution: 0 }, description: 'Un golpe cuadrado de 8 bits.' },
@@ -439,10 +559,15 @@ const ACCESSORY_RULES = {
   black: { handForms: [], blockedTags: {} },
   blue: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'El Glob Azul ya lleva su pastilla de jabón en la cabeza.' },
   white: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los globos del Glob Blanco ocupan la zona de la cabeza.' },
-  gray: { handForms: [], blockedTags: { hat: ['tall'] }, reason: 'La tira de película del Glob Gris choca con los sombreros altos.' },
+  // La primera forma del Gris es Old Glob, que ya ocupa la cabeza con su tira de película.
+  gray: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Old Glob y sus evoluciones ya tienen elementos que ocupan la cabeza.' },
+  orange: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los Globs naranjas ya llevan el gorro o el casco de su oficio.' },
+  explosive: { handForms: [], blockedTags: { hat: ['tall'] }, reason: 'La mecha no deja sitio para un sombrero alto (y mejor no acercar nada).' },
+  brown: { handForms: [], blockedTags: { hat: ['covers-head'] }, reason: 'Ese sombrero aplastaría su brote.' },
+  marine: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los piratas ya llevan su propio sombrero o pañuelo.' },
+  electric: { handForms: [], blockedTags: {} },
+  garnet: { handForms: [], blockedTags: { hat: ['tall'] }, reason: 'Su roca volcánica no deja sitio para un sombrero alto.' },
   pink: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Los cascos del Glob Rosa no dejan sitio para ese sombrero.' },
-  // Old Glob todavía no es adoptable, pero su regla queda preparada.
-  old: { handForms: [], blockedTags: { hat: ['covers-head', 'tall'] }, reason: 'Old Glob tiene elementos en la cabeza que ocupan esa zona.' },
 };
 
 export function canEquipAccessory(glob, accessory) {

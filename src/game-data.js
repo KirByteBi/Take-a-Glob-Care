@@ -29,6 +29,26 @@ import gray3 from '../Recursos/Gray Rewamp/RewampedGray3.png';
 import pink1 from '../Recursos/Rosa/PinkRewampEVO1.png';
 import pink2 from '../Recursos/Rosa/PinkRewampEVO2.png';
 import pink3 from '../Recursos/Rosa/PinkRewampEVO3.png';
+import orange1 from '../Recursos/Familia Naranja/Worker Glob (EVO1).png';
+import orange2 from '../Recursos/Familia Naranja/Police Glob (EVO2).png';
+import orange3 from '../Recursos/Familia Naranja/Planked Glob (EVO3).png';
+import orange4 from '../Recursos/Familia Naranja/DJ Glob (EVO4).png';
+import explosive1 from '../Recursos/Instantanea Explosiva/Bomb Glob (EVO1).png';
+import explosive2 from '../Recursos/Instantanea Explosiva/TNT Glob (EVO2).png';
+import explosive3 from '../Recursos/Instantanea Explosiva/Nuclear Glob (EVO3).png';
+import brown1 from '../Recursos/Familia Marron/Sprout_Glob (EVO1).png';
+import brown2 from '../Recursos/Familia Marron/Garden_Glob (EVO2).png';
+import brown3 from '../Recursos/Familia Marron/Flower_Glob (EVO3).png';
+import marine1 from '../Recursos/F. Marina/Crew Glob (EVO1).png';
+import marine2 from '../Recursos/F. Marina/PMate Glob (EVO2).png';
+import marine3 from '../Recursos/F. Marina/Beard-King Glob (EVO3).png';
+import marine4 from '../Recursos/F. Marina/Haunted Pirate Glob (EVO4).png';
+import electric1 from '../Recursos/Instantanea Stuneadora/ElectricGlob_EVO1.png';
+import electric2 from '../Recursos/Instantanea Stuneadora/Thundervolt_EVO2.png';
+import electric3 from '../Recursos/Instantanea Stuneadora/Corecharger_EVO3.png';
+import garnet1 from '../Recursos/Familia Granate/Obsidian Glob (EVO1).png';
+import garnet2 from '../Recursos/Familia Granate/Lava Glob (EVO2).png';
+import garnet3 from '../Recursos/Familia Granate/Volcano Glob (EVO3).png';
 import globKibble from './assets/items/glob-kibble.svg';
 import globCookies from './assets/items/glob-cookies.svg';
 import appleBites from './assets/items/apple-bites.svg';
@@ -129,6 +149,107 @@ export const FAMILY_PROFILES = {
     behavior: { needDecay: { food: 1.05, water: 1.05, clean: 1, fun: 1.25 }, learningRate: 1.1, friendshipRate: 1, responseBase: 0.91, friendshipResponse: 0.0009 },
     evolutionGrowth: { learning: 0.15, response: 0.02, friendship: 0.04, efficiency: 0.015, trait: 'Concentración gamer' },
   },
+  orange: {
+    neglectDays: 15,
+    designer: 'Credible',
+    trait: 'Trabajador',
+    tagline: 'Incansable, responsable y siempre rinde de más.',
+    description: 'Diseñados por Credible. Son trabajadores y siempre rinden de más: al final, es lo que determina que tengan oficios.',
+    secondaryTraits: ['responsable', 'puntual', 'esforzado', 'servicial'],
+    behavior: { needDecay: { food: 1.08, water: 1.08, clean: 1.1, fun: 0.95 }, learningRate: 1.05, friendshipRate: 1, responseBase: 0.95, friendshipResponse: 0.0006 },
+    evolutionGrowth: { learning: 0.12, response: 0.02, friendship: 0.04, efficiency: 0.03, trait: 'Ética de trabajo' },
+  },
+  explosive: {
+    neglectDays: 15,
+    designer: 'JustAUser',
+    trait: 'Explosivo',
+    tagline: 'Lento, pesado y devastador en combate.',
+    description: 'Instantánea Explosiva, diseñados por JustAUser. Son bastante lentos, pero destacan en combate con técnicas destructivas y muy dañinas. Nuclear Glob es tan pesado que apenas puede moverse y no puede saltar la cuerda.',
+    secondaryTraits: ['impulsivo', 'ruidoso', 'testarudo', 'temerario'],
+    behavior: { needDecay: { food: 1.1, water: 1, clean: 1.15, fun: 0.9 }, learningRate: 0.95, friendshipRate: 0.95, responseBase: 0.88, friendshipResponse: 0.0012 },
+    evolutionGrowth: { learning: 0.12, response: 0.02, friendship: 0.03, efficiency: 0.01, trait: 'Potencia destructiva' },
+  },
+  brown: {
+    neglectDays: 16,
+    trait: 'Constante',
+    tagline: 'Lento para aprender, pero no olvida nada.',
+    description: 'Les cuesta entender las cosas, pero cuando aprenden algo no lo sueltan. Confían más en lo que más repites: lo que ya dominan lo entrenan mejor.',
+    secondaryTraits: ['paciente', 'tranquilo', 'cabezota', 'fiel'],
+    behavior: { needDecay: { food: 0.95, water: 1.05, clean: 0.95, fun: 0.9 }, learningRate: 0.72, friendshipRate: 1.05, responseBase: 0.93, friendshipResponse: 0.0006 },
+    evolutionGrowth: { learning: 0.1, response: 0.025, friendship: 0.05, efficiency: 0.04, trait: 'Constancia' },
+    trainingStyle: 'repetition',
+  },
+  marine: {
+    neglectDays: 15,
+    trait: 'Pirata',
+    tagline: 'Codicioso, competitivo y tramposo.',
+    description: 'Globs piratas que adoran la codicia y los retos. Pueden no hacerte caso o forzarse para ganar, lo que les hace más rápidos pero les cuesta más energía… y a ti más comida. Haunted Pirate Glob vuela y atraviesa las vallas: el juego detecta las trampas y puede descalificarte.',
+    secondaryTraits: ['codicioso', 'astuto', 'bravucón', 'aventurero'],
+    behavior: { needDecay: { food: 1.15, water: 1.15, clean: 1.05, fun: 1.1 }, learningRate: 1.05, friendshipRate: 0.9, responseBase: 0.8, friendshipResponse: 0.0016 },
+    evolutionGrowth: { learning: 0.13, response: 0.02, friendship: 0.03, efficiency: 0.01, trait: 'Codicia pirata' },
+    cheater: true,
+  },
+  electric: {
+    neglectDays: 14,
+    designer: 'Credible',
+    trait: 'Hiperactivo',
+    tagline: 'Rapidísimo, pero se cansa enseguida.',
+    description: 'Instantánea Stuneadora, diseñados por Credible. Adoran las actividades y van más rápido en los paseos y las competiciones, pero se cansan mucho antes. Hay que enseñarles a aguantar.',
+    secondaryTraits: ['nervioso', 'eléctrico', 'impaciente', 'chispeante'],
+    behavior: { needDecay: { food: 1.15, water: 1.2, clean: 1, fun: 1.4 }, learningRate: 1.08, friendshipRate: 1, responseBase: 0.9, friendshipResponse: 0.001 },
+    evolutionGrowth: { learning: 0.13, response: 0.02, friendship: 0.04, efficiency: 0.005, trait: 'Hiperactividad' },
+    tiresFast: true,
+  },
+  garnet: {
+    neglectDays: 16,
+    trait: 'Resistente',
+    tagline: 'Fuertes, duros y casi no se cansan.',
+    description: 'Muy resistentes en combate y fuertes, aunque sin llegar a la potencia de Instantánea Explosiva. Su gran virtud es el aguante: casi no se cansan, a cambio de ser algo más lentos.',
+    secondaryTraits: ['firme', 'tenaz', 'tranquilo', 'protector'],
+    behavior: { needDecay: { food: 1.05, water: 0.95, clean: 1, fun: 0.95 }, learningRate: 0.98, friendshipRate: 1, responseBase: 0.92, friendshipResponse: 0.0008 },
+    evolutionGrowth: { learning: 0.11, response: 0.02, friendship: 0.04, efficiency: 0.05, trait: 'Aguante volcánico' },
+  },
+};
+
+// Nombre de cada forma (de la primera a la última). Están en inglés, como los diseñó el autor.
+export const FORM_NAMES = {
+  green: ['Glob', 'Poop Glob', 'Emerald Glob', 'Greenbow Glob'],
+  red: ['Red Glob', 'Molten Glob', 'Cybrog Glob'],
+  blue: ['Soap Glob', 'Cotton Glob', 'ElectroClean Glob'],
+  yellow: ['Ducky Glob', 'Golden Ducky Glob', 'Rich Ducky Glob'],
+  black: ['Comet Glob', 'Dark Glob', 'DemGlob', 'Void Glob'],
+  gray: ['Old Glob', 'Pyce Glob', 'SpyGlob'],
+  white: ['Balloon Glob', 'Helicopter Glob', 'Alien Glob'],
+  pink: ['Gamer Glob', 'Streamer Glob', 'Youtuber Glob'],
+  orange: ['Worker Glob', 'Police Glob', 'Planked Glob', 'DJ Glob'],
+  explosive: ['Bomb Glob', 'TNT Glob', 'Nuclear Glob'],
+  brown: ['Sprout Glob', 'Garden Glob', 'Flower Glob'],
+  marine: ['Crewmate Glob', 'PMate Glob', 'Beard-King Glob', 'Haunted Pirate Glob'],
+  electric: ['Electric Glob', 'Thundervolt Glob', 'Corecharger Glob'],
+  garnet: ['Obsidian Glob', 'Lava Glob', 'Volcano Glob'],
+};
+
+export function getFormName(glob) {
+  const names = FORM_NAMES[glob.speciesId] ?? [];
+  return names[Math.min(glob.evolution ?? 0, names.length - 1)] ?? getSpecies(glob.speciesId).name;
+}
+
+// Familias que se pueden elegir gratis en la primera adopción.
+export const STARTER_SPECIES = ['green', 'red', 'blue', 'yellow'];
+
+// Requisitos para poder adoptarlas en el Criadero (después se pagan con PyCoins).
+// contest: hay que haber ganado esa competición en ese nivel (con cualquier Glob).
+// veteranWins: número de competiciones distintas ganadas en Veterano.
+export const ADOPTION_UNLOCKS = {
+  white: { type: 'veteranWins', amount: 1 },
+  pink: { type: 'veteranWins', amount: 2 },
+  orange: { type: 'contest', contest: 'obstacle', level: 'veterano' },
+  explosive: { type: 'contest', contest: 'battle', level: 'veterano' },
+  brown: { type: 'contest', contest: 'race', level: 'veterano' },
+  // Pendientes de confirmar: el documento no dice cómo se consiguen.
+  marine: { type: 'contest', contest: 'aquatic', level: 'veterano', provisional: true },
+  electric: { type: 'contest', contest: 'ball', level: 'veterano', provisional: true },
+  garnet: { type: 'contest', contest: 'battle', level: 'maestro', provisional: true },
 };
 
 export const SPECIES = [
@@ -244,6 +365,90 @@ export const SPECIES = [
     faceLabel: 'Tocar la carita del Glob Rosa',
     adoptionCost: 300,
   },
+  {
+    ...FAMILY_PROFILES.orange,
+    id: 'orange',
+    name: 'Familia Naranja',
+    shortName: 'Naranja',
+    color: '#ffb000',
+    ink: '#7a4a00',
+    art: orange1,
+    forms: [orange1, orange2, orange3, orange4],
+    artFilter: '',
+    faceZone: { left: '35%', top: '40%', width: '32%', height: '30%' },
+    faceLabel: 'Tocar la carita del Worker Glob',
+    adoptionCost: 380,
+  },
+  {
+    ...FAMILY_PROFILES.explosive,
+    id: 'explosive',
+    name: 'Instantánea Explosiva',
+    shortName: 'IEx.',
+    color: '#d9534f',
+    ink: '#5c1a17',
+    art: explosive1,
+    forms: [explosive1, explosive2, explosive3],
+    artFilter: '',
+    faceZone: { left: '30%', top: '40%', width: '38%', height: '30%' },
+    faceLabel: 'Tocar la carita del Bomb Glob',
+    adoptionCost: 420,
+  },
+  {
+    ...FAMILY_PROFILES.brown,
+    id: 'brown',
+    name: 'Familia Marrón',
+    shortName: 'Marrón',
+    color: '#c98a2e',
+    ink: '#5a3a10',
+    art: brown1,
+    forms: [brown1, brown2, brown3],
+    artFilter: '',
+    faceZone: { left: '30%', top: '62%', width: '36%', height: '24%' },
+    faceLabel: 'Tocar la carita del Sprout Glob',
+    adoptionCost: 180,
+  },
+  {
+    ...FAMILY_PROFILES.marine,
+    id: 'marine',
+    name: 'Familia Marina',
+    shortName: 'Marina',
+    color: '#2f8fc9',
+    ink: '#0f3d5c',
+    art: marine1,
+    forms: [marine1, marine2, marine3, marine4],
+    artFilter: '',
+    faceZone: { left: '25%', top: '52%', width: '40%', height: '28%' },
+    faceLabel: 'Tocar la carita del Crewmate Glob',
+    adoptionCost: 400,
+  },
+  {
+    ...FAMILY_PROFILES.electric,
+    id: 'electric',
+    name: 'Instantánea Stuneadora',
+    shortName: 'ISt.',
+    color: '#ffe14d',
+    ink: '#6b5a00',
+    art: electric1,
+    forms: [electric1, electric2, electric3],
+    artFilter: '',
+    faceZone: { left: '28%', top: '45%', width: '40%', height: '30%' },
+    faceLabel: 'Tocar la carita del Electric Glob',
+    adoptionCost: 380,
+  },
+  {
+    ...FAMILY_PROFILES.garnet,
+    id: 'garnet',
+    name: 'Familia Granate',
+    shortName: 'Granate',
+    color: '#8c2330',
+    ink: '#3d0c13',
+    art: garnet1,
+    forms: [garnet1, garnet2, garnet3],
+    artFilter: '',
+    faceZone: { left: '29%', top: '56%', width: '40%', height: '25%' },
+    faceLabel: 'Tocar la carita del Obsidian Glob',
+    adoptionCost: 420,
+  },
 ];
 
 export const NEEDS = [
@@ -315,6 +520,36 @@ export const PERSONALITY_REACTIONS = {
     neutral: 'observa la habitación con seriedad',
     low: 'se mantiene distante y algo molesto',
   },
+  orange: {
+    happy: 'se pone el casco, listo para la siguiente tarea',
+    neutral: 'repasa su caja de herramientas sin parar',
+    low: 'trabaja menos de lo normal y eso le preocupa',
+  },
+  explosive: {
+    happy: 'echa chispas de pura alegría (con cuidado)',
+    neutral: 'se queda quieto, pesado como siempre',
+    low: 'tiene la mecha corta y está a punto de explotar',
+  },
+  brown: {
+    happy: 'echa una hojita nueva de lo contento que está',
+    neutral: 'toma el sol tranquilamente',
+    low: 'se marchita un poco y pide atención',
+  },
+  marine: {
+    happy: 'cuenta su botín imaginario con una sonrisa',
+    neutral: 'otea el horizonte buscando un tesoro',
+    low: 'refunfuña y amenaza con amotinarse',
+  },
+  electric: {
+    happy: 'da vueltas a toda velocidad soltando chispas',
+    neutral: 'no para quieto ni un segundo',
+    low: 'está sin batería y apenas se mueve',
+  },
+  garnet: {
+    happy: 'brilla como lava recién salida del volcán',
+    neutral: 'descansa firme como una roca',
+    low: 'se enfría poco a poco y pide calor',
+  },
   pink: {
     happy: 'celebra como si acabara de pasarse un nivel',
     neutral: 'espera la siguiente partida con los cascos puestos',
@@ -363,6 +598,36 @@ export const FACE_INTERACTIONS = {
     { expression: '>ᴗ<', message: '¡Combo de mimos desbloqueado!', motion: 'excited', symbol: '★' },
     { expression: '•̀ᴗ•́', message: 'Se coloca los cascos, listo para la siguiente partida.', motion: 'charge', symbol: '♪' },
     { expression: '◕ᴗ◕', message: 'Pulsa botones imaginarios de pura emoción.', motion: 'wobble', symbol: '✦' },
+  ],
+  orange: [
+    { expression: '•̀ᴗ•́', message: 'Saluda llevándose la mano al casco.', motion: 'charge', symbol: '✓' },
+    { expression: '◕‿◕', message: 'Agradece el descanso, aunque enseguida quiere volver al trabajo.', motion: 'soft', symbol: '♥' },
+    { expression: '•ᴗ•', message: 'Te enseña con orgullo su herramienta favorita.', motion: 'tilt', symbol: '⚒' },
+  ],
+  explosive: [
+    { expression: '>ᴗ<', message: '¡La mecha chisporrotea de emoción!', motion: 'excited', symbol: '✸' },
+    { expression: '•_•', message: 'Se queda muy quieto: mejor no agitarlo.', motion: 'soft', symbol: '!' },
+    { expression: '◕‿◕', message: 'Por una vez, nada explota. Está contento.', motion: 'nuzzle', symbol: '♥' },
+  ],
+  brown: [
+    { expression: '˘ᴗ˘', message: 'Mueve su brote despacito, muy a gusto.', motion: 'sway', symbol: '❀' },
+    { expression: '•ᴗ•', message: 'Tarda un poco en reaccionar… y luego sonríe.', motion: 'soft', symbol: '♥' },
+    { expression: '◕‿◕', message: 'Se acuerda de ti: no olvida un mimo.', motion: 'nuzzle', symbol: '✿' },
+  ],
+  marine: [
+    { expression: '¬‿¬', message: 'Te mira como si buscara tu cartera.', motion: 'tilt', symbol: '$' },
+    { expression: '>ᴗ<', message: '¡Arrr! Le encanta la atención.', motion: 'excited', symbol: '⚓' },
+    { expression: '•̀ᴗ•́', message: 'Se cuadra como un capitán.', motion: 'charge', symbol: '☠' },
+  ],
+  electric: [
+    { expression: '>ᴗ<', message: '¡Bzzz! Suelta una chispa de alegría.', motion: 'excited', symbol: '⚡' },
+    { expression: '◕ᴗ◕', message: 'Vibra tanto que casi no se le ve.', motion: 'glitch', symbol: '⚡' },
+    { expression: '˘◡˘', message: 'Se recarga un momento con tu mimo.', motion: 'soft', symbol: '♥' },
+  ],
+  garnet: [
+    { expression: '•‿•', message: 'Brilla un poco más, como brasa avivada.', motion: 'soft', symbol: '✦' },
+    { expression: '˘ᴗ˘', message: 'Está calentito y muy tranquilo.', motion: 'nuzzle', symbol: '♥' },
+    { expression: '•̀ᴗ•́', message: 'Se planta firme, orgulloso de su roca.', motion: 'charge', symbol: '▲' },
   ],
 };
 

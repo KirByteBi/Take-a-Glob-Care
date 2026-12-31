@@ -1331,3 +1331,32 @@ body.has-game-overlay { overflow: hidden; }
   .music-control { margin-right: 6px; padding: 4px 6px; }
   #music-volume { display: none; }
 }
+
+/* Entrenamiento */
+.training-check { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: #faf8f1; }
+.training-check > div { display: flex; justify-content: space-between; gap: 10px; font-size: .8rem; }
+.training-check small { color: var(--muted); font-size: .68rem; }
+.training-ok { color: var(--green-dark); font-weight: 800; }
+.training-low { color: #c93a4b; font-weight: 800; }
+.training-row { display: grid; grid-template-columns: 1fr 90px auto; align-items: center; gap: 10px; }
+.training-row .mini-meter { margin: 0; }
+.training-note { margin: 6px 0 0; color: var(--muted); font-size: .68rem; line-height: 1.45; }
+
+/* El Glob se gira hacia el juguete cuando cae a su espalda */
+.glob-stage .glob-main, .glob-stage .accessory-frame { transition: transform 180ms ease; }
+.glob-stage.is-facing-right .glob-main, .glob-stage.is-facing-right .accessory-frame { transform: scaleX(-1); }
+
+/* Criadero: familias bloqueadas y nombres de forma */
+.adoption-card.is-locked-species { opacity: .85; }
+.form-names { display: block; margin-top: 3px; color: var(--muted); font-size: .62rem; line-height: 1.4; }
+.designer-tag { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--species-color) 22%, white); font-size: .6rem; font-weight: 800; }
+
+/* Retransmisión en directo de las competiciones */
+.commentary { display: flex; align-items: baseline; gap: 8px; min-height: 40px; padding: 9px 14px; border-radius: 14px; background: #f4f0e7; font-size: .78rem; line-height: 1.4; animation: fade-in 220ms; }
+.commentary strong { flex: 0 0 auto; font-family: 'Fredoka', sans-serif; }
+.commentary--bombot strong { color: var(--green-dark); }
+.commentary--bombot-angry { background: color-mix(in srgb, #ff6575 18%, white); }
+.commentary--bombot-angry strong { color: #c93a4b; }
+.commentary--noelia { color: white; background: #2a2b30; }
+.commentary--noelia strong { color: #ff6575; }
+.commentary--rival { background: color-mix(in srgb, var(--blue) 16%, white); }

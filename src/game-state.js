@@ -1,4 +1,33 @@
-import { SPECIES, getSpecies } from './game-data.js';
+import { ADOPTION_UNLOCKS, SPECIES, STARTER_SPECIES, getSpecies } from './game-data.js';
+
+// Competiciones que existen (las claves de completedContests también incluyen categorías de productos).
+const COMPETITION_IDS = ['frisbee', 'ball', 'race', 'obstacle', 'aquatic', 'battle'];
+const LEVEL_LABELS = { novato: 'Novato', aprendiz: 'Aprendiz', veterano: 'Veterano', maestro: 'Maestro', campeonato: 'Campeonato' };
+const COMPETITION_LABELS = { frisbee: 'el lanzamiento de frisbee', ball: 'el lanzamiento de pelota', race: 'la carrera limpia', obstacle: 'la carrera de obstáculos', aquatic: 'la carrera acuática', battle: 'los combates' };
+
+export function countWins(state, level) {
+  return (state.progression?.completedContests ?? [])
+    .filter((key) => {
+      const [competition, wonLevel] = key.split(':');
+      return COMPETITION_IDS.includes(competition) && (!level || wonLevel === level);
+    }).length;
+}
+
+// ¿Se puede adoptar ya esta familia en el Criadero?
+export function isSpeciesUnlocked(state, speciesId) {
+  const rule = ADOPTION_UNLOCKS[speciesId];
+  if (!rule) return true;
+  if (rule.type === 'veteranWins') return countWins(state, 'veterano') >= rule.amount;
+  if (rule.type === 'contest') return (state.progression?.completedContests ?? []).includes(`${rule.contest}:${rule.level}`);
+  return false;
+}
+
+export function describeSpeciesUnlock(speciesId) {
+  const rule = ADOPTION_UNLOCKS[speciesId];
+  if (!rule) return '';
+  if (rule.type === 'veteranWins') return rule.amount === 1 ? 'Gana una competición en Veterano' : `Gana ${rule.amount} competiciones distintas en Veterano`;
+  return `Gana ${COMPETITION_LABELS[rule.contest] ?? rule.contest} en ${LEVEL_LABELS[rule.level] ?? rule.level}`;
+}
 
 const SAVE_KEY = 'take-a-glob-care:save-v1';
 const DAY_MS = 86_400_000;
@@ -62,9 +91,10 @@ export function checkNeglect(state, now = Date.now()) {
 // Cuando no queda ningún Glob: si tiene PyCoins para alguno, debe comprarlo (como castigo);
 // si no, Bombot le regala uno a elegir entre el Verde y el Ducky.
 export function getRestartOptions(state) {
-  const cheapest = Math.min(...SPECIES.map((species) => species.adoptionCost));
+  const available = SPECIES.filter((species) => isSpeciesUnlocked(state, species.id));
+  const cheapest = Math.min(...available.map((species) => species.adoptionCost));
   if (state.currencies.pycoins >= cheapest) {
-    return { mode: 'buy', species: SPECIES.map((species) => ({ id: species.id, cost: species.adoptionCost, affordable: state.currencies.pycoins >= species.adoptionCost })) };
+    return { mode: 'buy', species: available.map((species) => ({ id: species.id, cost: species.adoptionCost, affordable: state.currencies.pycoins >= species.adoptionCost })) };
   }
   return { mode: 'gift', species: GIFT_SPECIES.map((id) => ({ id, cost: 0, affordable: true })) };
 }
@@ -166,6 +196,28 @@ export function addStamina(glob, amount) {
   return glob.stamina - before;
 }
 
+// Cada cualidad puede subir como mucho esto al día: entrenar lleva días, no minutos.
+export const DAILY_TRAINING_CAP = 12;
+
+// Entrena una cualidad (catch, speed o focus). Cuanto más alta, más cuesta subirla.
+// Devuelve lo que ha subido de verdad (0 si ya llegó al tope de hoy).
+export function trainGlob(glob, stat, amount) {
+  if (!['catch', 'speed', 'focus', 'endurance'].includes(stat) || amount <= 0) return 0;
+  glob.training = { catch: 0, speed: 0, focus: 0, endurance: 0, ...(glob.training ?? {}) };
+  const today = new Date().toISOString().slice(0, 10);
+  if (glob.trainingDay?.date !== today) glob.trainingDay = { date: today, catch: 0, speed: 0, focus: 0, endurance: 0 };
+  const before = glob.training[stat];
+  const room = Math.max(0, DAILY_TRAINING_CAP - (glob.trainingDay[stat] ?? 0));
+  let factor = 1 - before / 120;
+  // Familia Marrón: le cuesta empezar, pero aprende más de lo que más repite.
+  if (getSpecies(glob.speciesId).trainingStyle === 'repetition') factor *= 0.55 + before / 70;
+  const gain = Math.min(room, amount * factor);
+  glob.training[stat] = clamp(before + gain);
+  const applied = glob.training[stat] - before;
+  glob.trainingDay[stat] = (glob.trainingDay[stat] ?? 0) + applied;
+  return applied;
+}
+
 export function addSwimSkill(glob, amount) {
   glob.skills = glob.skills ?? { swim: 0 };
   const before = glob.skills.swim ?? 0;
@@ -179,6 +231,8 @@ export function ensureGlobDefaults(glob) {
   glob.accessories = { hat: null, face: null, body: null, hand: null, ...(glob.accessories ?? {}) };
   glob.equippedMoves = Array.isArray(glob.equippedMoves) ? glob.equippedMoves : [];
   if (typeof glob.stamina !== 'number') glob.stamina = STARTING_STAMINA;
+  glob.training = { catch: 0, speed: 0, focus: 0, endurance: 0, ...(glob.training ?? {}) };
+  glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0 };
   // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
   if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();
   glob.stamina = Math.min(getStaminaCap(glob), glob.stamina);
@@ -368,6 +422,9 @@ export function adoptGlob(state, speciesId, name, { free = false } = {}) {
   if (getAllGlobs(state).some((glob) => glob.speciesId === speciesId)) {
     return { ok: false, reason: 'owned' };
   }
+  // La primera adopción solo permite las familias iniciales; las demás tienen su requisito.
+  if (isFirst && !STARTER_SPECIES.includes(speciesId)) return { ok: false, reason: 'locked' };
+  if (!isFirst && !isSpeciesUnlocked(state, speciesId)) return { ok: false, reason: 'locked' };
 
   const destination = getNewGlobDestination(state);
   if (!destination) return { ok: false, reason: 'full' };

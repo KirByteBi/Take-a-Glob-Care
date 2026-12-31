@@ -8,6 +8,9 @@ import {
   NEEDS,
   PERSONALITY_REACTIONS,
   SPECIES,
+  STARTER_SPECIES,
+  FORM_NAMES,
+  getFormName,
   getSpecies,
   isConsumableItem,
 } from './game-data.js';
@@ -48,6 +51,9 @@ import {
   checkNeglect,
   getRestartOptions,
   markCared,
+  trainGlob,
+  isSpeciesUnlocked,
+  describeSpeciesUnlock,
 } from './game-state.js';
 import {
   ACCESSORIES,
@@ -64,8 +70,10 @@ import {
   getEquippedMoves,
   isLevelOpen,
   isMoveUnlocked,
+  TRAINING_STATS,
 } from './world-data.js';
 import { getGlobArt, renderAccessoryLayers, renderGlobFigure } from './ui-kit.js';
+import { getArtBounds } from './art-bounds.js';
 import { getMusicSettings, playMusic, setMusicMuted, setMusicVolume } from './music.js';
 import { startCompetition } from './competitions.js';
 import { startRhythm } from './rhythm.js';
@@ -165,6 +173,13 @@ const env = {
   toast: (message, icon) => showToast(message, icon),
   bombot: (message) => showBombot(message),
   onClosed: () => render(),
+  // Entrenamiento ganado durante una competición (por ejemplo, al atrapar el frisbee).
+  trainGlob(glob, gains) {
+    const applied = {};
+    Object.entries(gains ?? {}).forEach(([stat, amount]) => { applied[stat] = trainGlob(glob, stat, amount); });
+    saveState(state);
+    return applied;
+  },
   grantXp(glob, activity, amount, caretakerAmount = amount * 0.45) {
     const before = getEvolutionStatus(glob);
     const learned = addExperience(glob, activity, amount);
@@ -192,6 +207,8 @@ const env = {
       state.currencies.pycoins += coins;
     }
     changeNeeds(glob, { fun: won ? 10 : 4, friendship: won ? 1.5 : 0.6, food: -4, water: -6 });
+    // Los piratas se fuerzan de más para ganar: luego hay que darles mucha más comida y bebida.
+    if (getSpecies(glob.speciesId).cheater) changeNeeds(glob, { food: -8, water: -10 });
     state.stats.totalCareActions += 1;
     const unlocked = ITEM_CATALOG.filter((item) => !unlockedBefore.has(item.id) && meetsUnlock(state, item.unlock));
     saveState(state);
@@ -387,7 +404,7 @@ function renderHome(glob) {
         </div>
         <div class="glob-nameplate">
           <span>${mood.icon}</span>
-          <div><strong>${escapeHtml(glob.name)}</strong><small>${species.name} · Nv. ${glob.level}</small></div>
+          <div><strong>${escapeHtml(glob.name)}</strong><small>${escapeHtml(getFormName(glob))} · Nv. ${glob.level}</small></div>
         </div>
       </section>
 
@@ -634,7 +651,7 @@ function renderFirstAdoption() {
       <section class="adoption-setup">
         <div class="setup-heading"><div><span class="step-number">01</span><h2>Elige a tu Glob</h2></div><p>El primero se unirá a ti gratis.</p></div>
         <div class="species-picker">
-          ${SPECIES.map((species) => renderSpeciesChoice(species, species.id === adoptionSelection)).join('')}
+          ${SPECIES.filter((species) => STARTER_SPECIES.includes(species.id)).map((species) => renderSpeciesChoice(species, species.id === adoptionSelection)).join('')}
         </div>
         <div class="name-step">
           <label for="glob-name"><span class="step-number">02</span><span><strong>¿Cómo se llamará?</strong><small>Puedes usar hasta 18 caracteres.</small></span></label>
@@ -773,17 +790,21 @@ function renderResidence() {
 function renderAdoptionCard(species) {
   const owned = getAllGlobs(state).some((glob) => glob.speciesId === species.id);
   const affordable = state.currencies.pycoins >= species.adoptionCost;
+  const unlocked = isSpeciesUnlocked(state, species.id);
   return `
-    <article class="adoption-card ${owned ? 'is-owned' : ''}" style="--species-color:${species.color};--species-ink:${species.ink}">
-      <div class="adoption-art"><span>${owned ? 'En tu familia' : species.trait}</span><img src="${species.art}" alt="${species.name}" style="filter:${species.artFilter || 'none'}" /></div>
+    <article class="adoption-card ${owned ? 'is-owned' : ''} ${unlocked || owned ? '' : 'is-locked-species'}" style="--species-color:${species.color};--species-ink:${species.ink}">
+      <div class="adoption-art"><span>${owned ? 'En tu familia' : unlocked ? species.trait : 'Bloqueado'}</span><img src="${species.art}" alt="${species.name}" style="filter:${unlocked || owned ? species.artFilter || 'none' : 'grayscale(1) brightness(.6)'}" /></div>
       <div class="adoption-card-copy">
-        <div><h2>${species.name}</h2>${species.provisional ? '<small class="prototype-tag">Diseño provisional</small>' : ''}</div>
+        <div><h2>${species.name}</h2><small class="form-names">${escapeHtml((FORM_NAMES[species.id] ?? []).join(' · '))}</small>${species.designer ? `<small class="designer-tag">Diseño de ${escapeHtml(species.designer)}</small>` : ''}</div>
         <p>${species.description}</p>
         <div class="trait-list"><span>${species.trait}</span><span>Personalidad única</span></div>
+        ${!owned && !unlocked ? `<div class="unlock-requirement"><span>◆</span>${escapeHtml(describeSpeciesUnlock(species.id))}</div>` : ''}
         ${
           owned
             ? '<button class="secondary-button" disabled>Ya adoptado</button>'
-            : `<button class="primary-button ${affordable ? '' : 'is-muted'}" data-open-adoption="${species.id}"><img src="${ASSETS.currencies.pycoins}" alt="" /> ${species.adoptionCost} PyCoins</button>`
+            : !unlocked
+              ? '<button class="secondary-button" disabled>Bloqueado</button>'
+              : `<button class="primary-button ${affordable ? '' : 'is-muted'}" data-open-adoption="${species.id}"><img src="${ASSETS.currencies.pycoins}" alt="" /> ${species.adoptionCost} PyCoins</button>`
         }
       </div>
     </article>
@@ -826,7 +847,7 @@ function renderProfile(glob) {
         <div class="profile-intro">
           <span class="eyebrow">Ficha de compañero</span>
           <h1>${escapeHtml(glob.name)}</h1>
-          <p>${species.name} · Nivel ${glob.level}</p>
+          <p>${escapeHtml(getFormName(glob))} · ${species.name} · Nivel ${glob.level}</p>
           <div class="profile-tags"><span>${mood.icon} ${mood.label}</span><span>◆ ${species.trait}</span><span>◇ ${escapeHtml(glob.secondaryTrait)}</span></div>
         </div>
       </div>
@@ -844,6 +865,8 @@ function renderProfile(glob) {
           <div class="skill-row"><span>Carreras</span><strong>${glob.xp.race} XP</strong></div>
           <div class="skill-row"><span>Combate</span><strong>${glob.xp.battle} XP</strong></div>
           <div class="skill-row"><span>Natación</span><strong>${Math.round(glob.skills.swim)} / 100</strong></div>
+          ${TRAINING_STATS.map((stat) => `<div class="skill-row training-row" title="${escapeHtml(stat.description)}"><span>${stat.label}</span><em class="mini-meter"><i style="width:${Math.round(glob.training?.[stat.id] ?? 0)}%"></i></em><strong>${Math.round(glob.training?.[stat.id] ?? 0)} / 100</strong></div>`).join('')}
+          <p class="training-note">El frisbee entrena la recogida, la pelota la velocidad, la cuerda la concentración y los huesos el aguante. Cada cualidad sube como mucho 12 puntos al día.</p>
           <div class="skill-row"><span>Rendimiento de paseo</span><strong>${Math.round(glob.stamina)} / ${getStaminaCap(glob)}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>${evolutionBonuses.trait}</span><strong>Etapa ${evolutionBonuses.stage + 1}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>Capacidad de aprendizaje</span><strong>${evolutionBonuses.learningPercent ? `+${evolutionBonuses.learningPercent}%` : 'Base'}</strong></div>
@@ -1235,16 +1258,25 @@ function pointInsideRect(x, y, rect) {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
-function getGlobDropRect() {
-  const stage = document.querySelector('#glob-interaction');
-  if (!stage) return null;
-  const rect = stage.getBoundingClientRect();
+// Rectángulo real del dibujo del Glob en pantalla (sin el hueco vacío de la imagen cuadrada).
+function getGlobArtRect() {
+  const image = document.querySelector('#glob-interaction .glob-main');
+  if (!image) return null;
+  const box = image.getBoundingClientRect();
+  const side = Math.min(box.width, box.height);
+  const left = box.left + (box.width - side) / 2;
+  const top = box.top + (box.height - side) / 2;
+  const bounds = getArtBounds(getActiveGlob(state));
   return {
-    left: rect.left + rect.width * 0.1,
-    right: rect.right - rect.width * 0.1,
-    top: rect.top + rect.height * 0.42,
-    bottom: rect.bottom - rect.height * 0.03,
+    left: left + (side * bounds.left) / 100,
+    right: left + (side * bounds.right) / 100,
+    top: top + (side * bounds.top) / 100,
+    bottom: top + (side * bounds.bottom) / 100,
   };
+}
+
+function getGlobDropRect() {
+  return getGlobArtRect();
 }
 
 function createScrubBubble(clientX, clientY) {
@@ -1498,6 +1530,9 @@ function setupPetting() {
 
   target.addEventListener('pointerdown', (event) => {
     if (event.target.closest('.face-hotspot') || active) return;
+    // Solo se acaricia el dibujo, no el hueco vacío alrededor del Glob.
+    const art = getGlobArtRect();
+    if (art && !pointInsideRect(event.clientX, event.clientY, art)) return;
     active = true;
     holdStarted = false;
     travelled = 0;
@@ -1519,7 +1554,7 @@ function setupPetting() {
 
   target.addEventListener('pointermove', (event) => {
     if (!active || event.pointerId !== pointerId || !previous) return;
-    const rect = target.getBoundingClientRect();
+    const rect = getGlobArtRect() ?? target.getBoundingClientRect();
     const overTarget = pointInsideRect(event.clientX, event.clientY, rect);
     if (!overTarget) return;
     const distance = Math.hypot(event.clientX - previous.x, event.clientY - previous.y);
@@ -1593,7 +1628,7 @@ function animateThrownToy(element, motionType, start, target, velocity) {
 
 function playWithItem(item, throwGesture = null) {
   const motionType = getToyMotionType(item);
-  const isToy = ['play', 'ball', 'frisbee', 'rope'].includes(item?.category);
+  const isToy = ['play', 'ball', 'frisbee', 'rope', 'bone'].includes(item?.category);
   if (actionLocked || !item || !isToy) return;
   const glob = getActiveGlob(state);
   if ((state.inventory[item.id] ?? 0) <= 0) {
@@ -1645,7 +1680,10 @@ function playWithItem(item, throwGesture = null) {
     playObject.style.left = `${startX}px`;
     playObject.style.top = `${startY}px`;
     playObject.style.bottom = 'auto';
-    stage.style.setProperty('--chase-x', `${Math.max(-roomRect.width * .34, Math.min(roomRect.width * .34, targetX - roomRect.width / 2))}px`);
+    const chaseX = Math.max(-roomRect.width * .34, Math.min(roomRect.width * .34, targetX - roomRect.width / 2));
+    stage.style.setProperty('--chase-x', `${chaseX}px`);
+    // Los Globs miran a la izquierda: si el juguete cae a su derecha (a su espalda), se gira.
+    stage.classList.toggle('is-facing-right', chaseX > 8);
     requestAnimationFrame(() => animateThrownToy(playObject, motionType, { x: startX, y: startY }, { x: targetX, y: targetY }, velocity));
     setTimeout(() => stage.classList.add('is-fetching', 'is-chasing'), motionType === 'frisbee' ? 300 : 430);
   }
@@ -1654,6 +1692,10 @@ function playWithItem(item, throwGesture = null) {
     changeNeeds(glob, item.changes);
     const evolutionBefore = getEvolutionStatus(glob);
     const learnedXp = addExperience(glob, item.activity, item.xp);
+    // Cada juguete entrena una cualidad; los mejores juguetes entrenan algo más.
+    const trainedStat = { frisbee: 'catch', ball: 'speed', rope: 'focus', bone: 'endurance' }[item.category];
+    const trained = trainedStat ? trainGlob(glob, trainedStat, 2.5 + item.tier * 0.25) : 0;
+    const trainedLabel = { catch: 'recogida', speed: 'velocidad', focus: 'concentración', endurance: 'aguante' }[trainedStat];
     const caretakerProgress = grantCaretakerExperience(glob, Math.max(2, Math.round(learnedXp * 0.45)));
     const globalXp = caretakerProgress.gained;
     const evolutionAfter = getEvolutionStatus(glob);
@@ -1668,7 +1710,10 @@ function playWithItem(item, throwGesture = null) {
     playObject.remove();
     actionLocked = false;
     const coinMessage = earnedPycoins ? ` · +${earnedPycoins} PyCoins` : ' · recompensa diaria completada';
-    showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP · +${globalXp} XP cuidador${coinMessage}`, '★');
+    const trainingMessage = trainedStat
+      ? (trained > 0.05 ? ` · +${trained.toFixed(1)} ${trainedLabel}` : ` · ${trainedLabel}: tope de hoy alcanzado`)
+      : '';
+    showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP${trainingMessage} · +${globalXp} XP cuidador${coinMessage}`, '★');
     render();
     if (evolutionUnlockedNow) {
       setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. Ve a su ficha para decidir si dejas que evolucione o conservas su forma.`), 350);
@@ -1941,6 +1986,10 @@ app.addEventListener('click', (event) => {
   const openAdoption = event.target.closest('[data-open-adoption]');
   if (openAdoption) {
     const species = getSpecies(openAdoption.dataset.openAdoption);
+    if (!isSpeciesUnlocked(state, species.id)) {
+      showBombot(`${species.name} todavía no está disponible. ${describeSpeciesUnlock(species.id)} para desbloquearla.`);
+      return;
+    }
     if (state.currencies.pycoins < species.adoptionCost) {
       showBombot(`Necesitas ${species.adoptionCost - state.currencies.pycoins} PyCoins más. Juega y cuida a tu Glob para conseguirlos.`);
       return;

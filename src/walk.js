@@ -681,7 +681,7 @@ async function runWalk(env, ui, glob, map, route) {
     const position = pointAt(route, cumulative, s);
     const x = geo.ox + (position.x / 100) * geo.side;
     const y = (position.y / 100) * geo.side;
-    drawGlobSprite(c, glob, x, y + 12, Math.max(46, 11 * U), { flip: facing < 0, squash: 1 + Math.abs(Math.sin(clock * 10)) * 0.04 });
+    drawGlobSprite(c, glob, x, y + 12, Math.max(46, 11 * U), { flip: facing > 0, squash: 1 + Math.abs(Math.sin(clock * 10)) * 0.04 });
     if (flashTimer > 0) {
       c.fillStyle = 'rgba(255,254,250,.92)';
       c.strokeStyle = '#1f2128';
@@ -700,7 +700,9 @@ async function runWalk(env, ui, glob, map, route) {
     clock += dt;
     if (flashTimer > 0) flashTimer -= dt;
     if (!paused && !finished) {
-      const speed = WALK_SPEED * (clock < slowUntil ? 0.35 : 1);
+      // Los eléctricos pasean mucho más rápido; los explosivos, más despacio.
+      const familySpeed = { electric: 1.35, explosive: 0.8 }[glob.speciesId] ?? 1;
+      const speed = WALK_SPEED * familySpeed * (clock < slowUntil ? 0.35 : 1);
       s = Math.min(length, s + speed * dt);
       const position = pointAt(route, cumulative, s);
       if (Math.abs(position.dx ?? 0) > 0.001) facing = Math.sign(position.dx);
