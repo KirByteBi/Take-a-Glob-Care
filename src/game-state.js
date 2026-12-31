@@ -22,6 +22,27 @@ export function isSpeciesUnlocked(state, speciesId) {
   return false;
 }
 
+// ¿Ha llevado algún Glob a su forma máxima? En las familias de 4 formas basta con la forma 3.
+export function hasReachedMaxEvolution(state) {
+  const reached = [
+    ...getAllGlobs(state).map((glob) => ({ speciesId: glob.speciesId, evolution: glob.evolution ?? 0 })),
+    ...(state.memorial ?? []).map((entry) => ({ speciesId: entry.speciesId, evolution: entry.evolution ?? 0 })),
+    ...(state.purchasableEvolutions ?? []).map((key) => ({ speciesId: key.split(':')[0], evolution: Number(key.split(':')[1]) })),
+  ];
+  return reached.some(({ speciesId, evolution }) => {
+    const forms = getSpecies(speciesId).forms.length;
+    return evolution >= Math.min(forms - 1, 2);
+  });
+}
+
+export function getProgressCounts(state) {
+  return {
+    wins: (level) => countWins(state, level),
+    walks: state.stats?.walks ?? 0,
+    maxEvolutionReached: hasReachedMaxEvolution(state),
+  };
+}
+
 export function describeSpeciesUnlock(speciesId) {
   const rule = ADOPTION_UNLOCKS[speciesId];
   if (!rule) return '';
@@ -232,6 +253,7 @@ export function ensureGlobDefaults(glob) {
   glob.equippedMoves = Array.isArray(glob.equippedMoves) ? glob.equippedMoves : [];
   if (typeof glob.stamina !== 'number') glob.stamina = STARTING_STAMINA;
   glob.training = { catch: 0, speed: 0, focus: 0, endurance: 0, ...(glob.training ?? {}) };
+  glob.tricks = { spin: 0, crouch: 0, dodge: 0, ...(glob.tricks ?? {}) };
   glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0 };
   // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
   if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();

@@ -99,6 +99,29 @@ export const SOUNDTRACK = [
   },
 ];
 
+// Desbloqueo de cada canción en la Cuerda Rítmica (de fondo suenan siempre en su sitio).
+// «Ganar» cuenta cualquier competición, de cualquier tipo.
+export const TRACK_UNLOCKS = {
+  'gelatina-pop': { type: 'free' },
+  'paseo-pegajoso': { type: 'free' },
+  'glob-humilde': { type: 'free' },
+  'pasitos-competitivos': { type: 'wins', level: 'novato', amount: 1, text: 'Gana una competición en Novato' },
+  'competicion-cometaria': { type: 'wins', level: 'veterano', amount: 1, text: 'Gana una competición en Veterano' },
+  'podio-astrales': { type: 'wins', amount: 3, text: 'Gana 3 competiciones' },
+  'hora-glob-juego': { type: 'walk', text: 'Sal de paseo una vez' },
+  'imperio-glob': { type: 'evolution', text: 'Evoluciona un Glob al máximo (a la forma 3 en las familias de 4 formas)' },
+};
+
+// counts: { wins(level?) , walks, reachedForm(speciesId, form) } calculados desde la partida.
+export function isTrackUnlocked(trackId, counts) {
+  const rule = TRACK_UNLOCKS[trackId] ?? { type: 'free' };
+  if (rule.type === 'free') return true;
+  if (rule.type === 'wins') return counts.wins(rule.level) >= rule.amount;
+  if (rule.type === 'walk') return counts.walks >= 1;
+  if (rule.type === 'evolution') return counts.maxEvolutionReached;
+  return false;
+}
+
 export function getSoundtrack(id) {
   return SOUNDTRACK.find((track) => track.id === id) ?? null;
 }

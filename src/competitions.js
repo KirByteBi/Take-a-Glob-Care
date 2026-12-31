@@ -1080,7 +1080,7 @@ export async function startCompetition(env, competitionId, levelIndex) {
     return;
   }
 
-  const ui = openOverlay({ title: competition.name, eyebrow: `Nivel ${level.label}`, onClosed: env.onClosed });
+  const ui = openOverlay({ title: competition.name, eyebrow: `Nivel ${level.label}`, onClosed: env.onClosed, fullscreen: true });
   // Novato y Aprendiz: Pasitos Competitivos. Veterano y Maestro: Competición Cometaria.
   // Campeonato: El podio de los astrales.
   playMusic(levelIndex === CHAMPIONSHIP_INDEX ? 'podio-astrales' : levelIndex >= 2 ? 'competicion-cometaria' : 'pasitos-competitivos');
@@ -1105,9 +1105,11 @@ export async function startCompetition(env, competitionId, levelIndex) {
     let outcome;
     let detailsHtml = '';
     // La prueba ya ha montado su pantalla al crearse: se añade encima la retransmisión en directo.
+    // Mientras dura la prueba no se puede salir; al terminar se desbloquea.
     const live = (game) => {
       startCommentary(ui, { glob, competition, rivals, levelIndex });
-      return game;
+      ui.setLocked(true, 'La prueba está en marcha: no puedes salir hasta que termine.');
+      return game.finally(() => ui.setLocked(false));
     };
     const playerRow = { name: `${glob.name} (tú)`, isPlayer: true };
 

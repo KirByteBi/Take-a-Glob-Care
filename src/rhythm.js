@@ -1,5 +1,7 @@
+import { buildRhythmNotes, capJudgement, TRICKS, getTrickLevel, getTrickMastery } from './tricks.js';
 import { ASSETS, ITEM_CATALOG } from './game-data.js';
-import { SOUNDTRACK, SOUNDTRACK_GROUP, getTrackDuration } from './soundtrack-data.js';
+import { SOUNDTRACK, SOUNDTRACK_GROUP, TRACK_UNLOCKS, getTrackDuration, isTrackUnlocked } from './soundtrack-data.js';
+import { getProgressCounts } from './game-state.js';
 import { SOUNDTRACK_FILES } from './soundtrack-files.js';
 import { MUSIC_REJECTION_MESSAGES, analyzeMusic, checkMusicFile, checkMusicUrl } from './audio-check.js';
 import { pauseMusic, resumeMusic } from './music.js';
@@ -115,16 +117,24 @@ export async function startRhythm(env) {
     env.bombot('Necesitas una cuerda en tu mochila para jugar a la Cuerda Rítmica. Hay una en el supermercado.');
     return;
   }
-  const ui = openOverlay({ title: 'Cuerda Rítmica', eyebrow: 'Minijuego', onClosed: env.onClosed });
+  // A pantalla completa, pero aquí sí se puede cortar la canción y salir en cualquier momento.
+  const ui = openOverlay({ title: 'Cuerda Rítmica', eyebrow: 'Minijuego', onClosed: env.onClosed, fullscreen: true });
   const windowBonus = Math.min(0.05, (rope.tier - 1) * 0.004);
 
   const selectTrack = () => new Promise((resolve) => {
     ui.resetScreen();
+    const counts = getProgressCounts(env.state);
     ui.body.innerHTML = `
       <div class="bombot-says"><img src="${ASSETS.bombot}" alt="" /><div><strong>Bombot</strong><p>${escapeHtml(glob.name)} saltará con ${escapeHtml(rope.name)}. Pulsa Espacio, toca la pantalla o usa el botón justo antes de que la cuerda toque el suelo. Con una cuerda mejor, el margen es mayor.</p></div></div>
+      <div class="trick-summary">${TRICKS.map((trick) => {
+        const level = Math.min(getTrickLevel(glob, trick.id), getTrickMastery(glob));
+        return `<span class="${level >= getTrickMastery(glob) ? 'is-mastered' : ''}">${trick.icon} ${escapeHtml(trick.name)} ${level}/${getTrickMastery(glob)}</span>`;
+      }).join('')}</div>
+      <p class="game-tip">Las notas especiales van ligadas a trucos. Sin dominarlos, nunca pasan de «Bien». Los trucos se enseñan en casa, en «Trucos».</p>
       <h3 class="game-subtitle">${escapeHtml(SOUNDTRACK_GROUP.name)}</h3>
-      <div class="song-list">${SOUNDTRACK.map((song) => `
-        <button type="button" class="song-card" data-song="${song.id}"><strong>${escapeHtml(song.name)}</strong><small>${song.bpm} BPM · ${escapeHtml(song.description)}</small></button>`).join('')}</div>
+      <div class="song-list">${SOUNDTRACK.map((song) => isTrackUnlocked(song.id, counts)
+        ? `<button type="button" class="song-card" data-song="${song.id}"><strong>${escapeHtml(song.name)}</strong><small>${song.bpm} BPM · ${escapeHtml(song.description)}</small></button>`
+        : `<button type="button" class="song-card is-locked" disabled><strong>🔒 ${escapeHtml(song.name)}</strong><small>${escapeHtml(TRACK_UNLOCKS[song.id]?.text ?? 'Bloqueada')}</small></button>`).join('')}</div>
       <h3 class="game-subtitle">Tu propia música</h3>
       <div class="custom-music">
         <label>Archivo de música <input type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.flac,.opus" data-music-file /></label>
@@ -233,6 +243,7 @@ export async function startRhythm(env) {
       <div class="result-banner ${result.accuracy >= 60 ? 'is-win' : 'is-loss'}"><span>${'★'.repeat(result.stars)}${'☆'.repeat(3 - result.stars)}</span><div><h3>${result.accuracy >= 60 ? '¡Buen ritmo!' : 'Hay que practicar'}</h3><small>Precisión ${result.accuracy}% · Combo máximo ${result.maxCombo}</small></div></div>
       <ul class="reward-list">
         <li>Perfectos: ${result.perfect} · Buenos: ${result.good} · Justos: ${result.ok} · Fallos: ${result.miss}</li>
+        ${result.special?.total ? `<li>Notas especiales superadas: ${result.special.hit} de ${result.special.total}</li>` : ''}
         <li>${summary.coins ? `+${summary.coins} PyCoins` : 'Has completado el límite de recompensas de hoy'}</li>
         <li>${escapeHtml(glob.name)} gana +${summary.learnedXp} XP de salto.</li>
       </ul>`,
@@ -249,7 +260,8 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       <div class="game-hud"><span data-hud="combo">Combo 0</span><span data-hud="score">Precisión 100%</span></div>
       <div class="game-canvas-wrap"><canvas aria-label="Cuerda rítmica"></canvas></div>
       <button type="button" class="primary-button game-big-button" data-jump>↑ Saltar <small>(Espacio)</small></button>
-      <p class="game-tip" data-hud="tip">Prepárate… La cuerda tocará el suelo en cada pulso.</p>`;
+      <p class="game-tip" data-hud="tip">Prepárate… La cuerda tocará el suelo en cada pulso.</p>
+      <p class="note-legend"><span class="note-dot is-double"></span>Doble: salta dos veces <span class="note-dot is-hold"></span>Larga: mantén pulsado <span class="note-dot is-fake"></span>Falsa: no saltes</p>`;
     const canvas = ui.body.querySelector('canvas');
     const comboLabel = ui.body.querySelector('[data-hud="combo"]');
     const accuracyLabel = ui.body.querySelector('[data-hud="score"]');
@@ -271,24 +283,35 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       if (track.kind === 'custom' && track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
     });
 
-    let beats = player.beatTimes.map((time) => ({ time, judged: false, result: null }));
+    // Notas: normales, dobles (dos saltos), largas (mantener) y falsas (no saltar).
+    let beats = buildRhythmNotes(player.beatTimes, track.bpm, track.name ?? track.source);
     const beatLength = 60 / track.bpm;
+    const jumpCooldown = Math.min(JUMP_DURATION * 0.6, beatLength * 0.35);
     let durationTrimmed = false;
     const tally = { perfect: 0, good: 0, ok: 0, miss: 0 };
+    const special = { hit: 0, total: 0 };
     let combo = 0;
     let maxCombo = 0;
     let jumpStart = -10;
+    let spinStart = -10;
+    let holding = null;
     let flash = '';
     let flashTimer = 0;
     let finished = false;
     const windows = { perfect: 0.07 + windowBonus, good: 0.14 + windowBonus, ok: 0.22 + windowBonus };
+    const isSpecial = (beat) => beat.type !== 'normal' && beat.type !== 'double-tail';
 
-    const judge = (kind) => {
+    const judge = (kind, beat = null, label = null) => {
       tally[kind] += 1;
       if (kind === 'miss') combo = 0;
       else combo += 1;
       maxCombo = Math.max(maxCombo, combo);
-      flash = { perfect: '¡Perfecto!', good: '¡Bien!', ok: 'Justo', miss: 'Fallo' }[kind];
+      if (beat) beat.result = kind;
+      if (beat && isSpecial(beat)) {
+        special.total += 1;
+        if (kind !== 'miss') special.hit += 1;
+      }
+      flash = label ?? { perfect: '¡Perfecto!', good: '¡Bien!', ok: 'Justo', miss: 'Fallo' }[kind];
       flashTimer = 0.6;
       comboLabel.textContent = `Combo ${combo}`;
       const judged = tally.perfect + tally.good + tally.ok + tally.miss;
@@ -297,7 +320,7 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
     };
 
     const press = () => {
-      if (finished) return;
+      if (finished || holding) return;
       // Nuclear Glob pesa demasiado: lo intenta, pero no despega del suelo.
       if (!canJumpRope(glob)) {
         flash = '¡Pesa demasiado para saltar!';
@@ -305,24 +328,71 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
         return;
       }
       const now = player.getTime();
-      if (now - jumpStart < JUMP_DURATION * 0.6) return;
-      jumpStart = now;
       const candidate = beats.find((beat) => !beat.judged && Math.abs(now - (beat.time - JUMP_LEAD)) <= windows.ok);
-      if (!candidate) return;
-      const delta = Math.abs(now - (candidate.time - JUMP_LEAD));
-      candidate.judged = true;
-      judge(delta <= windows.perfect ? 'perfect' : delta <= windows.good ? 'good' : 'ok');
-    };
-    ui.body.querySelector('[data-jump]').addEventListener('click', press);
-    canvas.addEventListener('pointerdown', press);
-    const onKey = (event) => {
-      if (event.code === 'Space' || event.code === 'ArrowUp') {
-        event.preventDefault();
-        press();
+      if (!candidate) {
+        if (now - jumpStart >= jumpCooldown) jumpStart = now;
+        return;
       }
+      if (now - jumpStart < jumpCooldown && candidate.type !== 'double-tail') return;
+      candidate.judged = true;
+      // Nota falsa: la cuerda no baja, así que saltar es un fallo.
+      if (candidate.type === 'fake') {
+        jumpStart = now;
+        judge('miss', candidate, '¡Era falsa!');
+        return;
+      }
+      const delta = Math.abs(now - (candidate.time - JUMP_LEAD));
+      const kind = capJudgement(delta <= windows.perfect ? 'perfect' : delta <= windows.good ? 'good' : 'ok', glob, candidate.type);
+      // Nota larga: el Glob se agacha y hay que mantener hasta el final de la barra.
+      if (candidate.type === 'hold') {
+        holding = { beat: candidate, kind };
+        flash = '¡Mantén!';
+        flashTimer = 0.5;
+        return;
+      }
+      jumpStart = now;
+      if (candidate.type === 'double-tail') spinStart = now;
+      judge(kind, candidate);
+    };
+
+    const release = () => {
+      if (!holding || finished) return;
+      const now = player.getTime();
+      const { beat, kind } = holding;
+      holding = null;
+      if (now >= beat.holdEnd - JUMP_LEAD - windows.good) judge(kind, beat);
+      else judge('miss', beat, 'Soltaste antes');
+    };
+
+    const jumpButton = ui.body.querySelector('[data-jump]');
+    jumpButton.addEventListener('pointerdown', (event) => { event.preventDefault(); press(); });
+    jumpButton.addEventListener('pointerup', release);
+    jumpButton.addEventListener('pointerleave', release);
+    jumpButton.addEventListener('pointercancel', release);
+    // Con el teclado, el botón se activa con Espacio: eso ya lo gestiona onKey.
+    jumpButton.addEventListener('click', (event) => { if (event.detail === 0) event.preventDefault(); });
+    canvas.addEventListener('pointerdown', press);
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+    const isJumpKey = (event) => event.code === 'Space' || event.code === 'ArrowUp';
+    const onKey = (event) => {
+      if (!isJumpKey(event)) return;
+      event.preventDefault();
+      if (!event.repeat) press();
+    };
+    const onKeyUp = (event) => {
+      if (!isJumpKey(event)) return;
+      event.preventDefault();
+      release();
     };
     window.addEventListener('keydown', onKey);
-    ui.onDispose(() => window.removeEventListener('keydown', onKey));
+    window.addEventListener('keyup', onKeyUp);
+    ui.onDispose(() => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    });
+
+    const noteColor = { normal: '#fffefa', double: '#f4cf4f', 'double-tail': '#f4cf4f', hold: '#6cc6ff', fake: '#ff5a5a' };
 
     const draw = (now) => {
       const { width, height } = size;
@@ -337,10 +407,11 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       c.fillStyle = '#1f2128';
       c.fillRect(0, groundY, width, 3);
 
-      // Cuerda: sube entre pulso y pulso y toca el suelo justo en cada pulso.
-      const nextIndex = beats.findIndex((beat) => beat.time > now);
-      const next = beats[nextIndex];
-      const previous = beats[nextIndex - 1];
+      // Cuerda: toca el suelo en cada nota real. En las falsas no baja.
+      const ground = beats.filter((beat) => beat.type !== 'fake');
+      const nextIndex = ground.findIndex((beat) => beat.time > now);
+      const next = ground[nextIndex];
+      const previous = ground[nextIndex - 1];
       let phase = 0;
       if (next && (previous || now >= next.time - beatLength)) {
         const start = previous ? previous.time : next.time - beatLength;
@@ -359,25 +430,50 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       c.fillRect(cx - 158, groundY - 22, 14, 24);
       c.fillRect(cx + 144, groundY - 22, 14, 24);
 
-      // Glob saltando.
+      // Glob: salta, gira en las notas dobles y se agacha en las largas.
       const jumpProgress = clamp((now - jumpStart) / JUMP_DURATION, 0, 1);
-      const inAir = now - jumpStart >= 0 && now - jumpStart <= JUMP_DURATION;
+      const inAir = !holding && now - jumpStart >= 0 && now - jumpStart <= JUMP_DURATION;
       const lift = inAir ? Math.sin(Math.PI * jumpProgress) * 82 : 0;
-      drawGlobSprite(c, glob, cx, groundY + 6 - lift, 118, { squash: inAir ? 1.05 : 1 });
+      const spinProgress = (now - spinStart) / 0.4;
+      const rotate = spinProgress >= 0 && spinProgress <= 1 ? spinProgress * Math.PI * 2 : 0;
+      drawGlobSprite(c, glob, cx, groundY + 6 - lift, 118, { squash: holding ? 0.68 : inAir ? 1.05 : 1, rotate });
 
-      // Pista de pulsos: marcadores que se acercan.
+      // Pista de notas que se acercan a la línea amarilla.
       const lineY = 26;
+      const speed = 150;
       c.fillStyle = 'rgba(255,255,255,.15)';
       c.fillRect(24, lineY - 8, width - 48, 16);
       c.fillStyle = '#f4cf4f';
       c.fillRect(cx - 2, lineY - 14, 4, 28);
+      const limit = width / 2 - 20;
       beats.forEach((beat) => {
-        const dx = (beat.time - now) * 150;
-        if (Math.abs(dx) > width / 2 - 20 || (beat.judged && dx < 0)) return;
-        c.fillStyle = beat.judged ? 'rgba(69,191,127,.6)' : '#fffefa';
+        const dx = (beat.time - now) * speed;
+        // Barra de la nota larga: desde su inicio hasta su final.
+        if (beat.type === 'hold') {
+          const endDx = Math.min(limit, (beat.holdEnd - now) * speed);
+          const startDx = Math.max(-limit, dx);
+          const active = holding?.beat === beat;
+          if (endDx > -limit && startDx < limit && (!beat.judged || active || endDx > 0) && beat.result !== 'miss') {
+            c.fillStyle = active ? 'rgba(108,198,255,.95)' : 'rgba(108,198,255,.55)';
+            c.fillRect(cx + Math.max(startDx, active ? 0 : startDx), lineY - 4, Math.max(0, endDx - Math.max(startDx, active ? 0 : startDx)), 8);
+          }
+        }
+        if (Math.abs(dx) > limit || (beat.judged && dx < 0)) return;
+        const done = beat.judged && beat.result !== 'miss';
+        c.fillStyle = done ? 'rgba(69,191,127,.6)' : noteColor[beat.type] ?? '#fffefa';
         c.beginPath();
-        c.arc(cx + dx, lineY, 7, 0, Math.PI * 2);
+        c.arc(cx + dx, lineY, beat.type === 'double-tail' ? 5 : 7, 0, Math.PI * 2);
         c.fill();
+        if (beat.type === 'fake' && !beat.judged) {
+          c.strokeStyle = '#2b2d42';
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(cx + dx - 3.5, lineY - 3.5);
+          c.lineTo(cx + dx + 3.5, lineY + 3.5);
+          c.moveTo(cx + dx + 3.5, lineY - 3.5);
+          c.lineTo(cx + dx - 3.5, lineY + 3.5);
+          c.stroke();
+        }
       });
       if (flashTimer > 0) {
         c.fillStyle = '#fffefa';
@@ -400,11 +496,11 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       finished = true;
       stop();
       player.stop();
-      // La precisión se calcula sobre los pulsos que se han llegado a juzgar.
+      // La precisión se calcula sobre las notas que se han llegado a juzgar.
       const total = tally.perfect + tally.good + tally.ok + tally.miss;
       const weighted = tally.perfect + tally.good * 0.7 + tally.ok * 0.4;
       const accuracy = total ? Math.round((weighted / total) * 100) : 0;
-      resolve({ ...tally, accuracy, maxCombo, beats: total, stars: accuracy >= 85 ? 3 : accuracy >= 65 ? 2 : accuracy >= 40 ? 1 : 0 });
+      resolve({ ...tally, accuracy, maxCombo, beats: total, special, stars: accuracy >= 85 ? 3 : accuracy >= 65 ? 2 : accuracy >= 40 ? 1 : 0 });
     };
 
     const stop = startLoop((dt) => {
@@ -417,21 +513,29 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
         resolve({ error: 'No se pudo reproducir la música. Prueba con otra dirección o con un archivo MP3.' });
         return;
       }
-      // Si la canción es más corta de lo previsto, se quitan los pulsos que sobran.
+      // Si la canción es más corta de lo previsto, se quitan las notas que sobran.
       const realDuration = player.getDuration?.();
       if (realDuration && !durationTrimmed) {
         durationTrimmed = true;
-        beats = beats.filter((beat) => beat.judged || beat.time <= realDuration - 0.2);
+        beats = beats.filter((beat) => beat.judged || (beat.holdEnd ?? beat.time) <= realDuration - 0.2);
       }
       const now = player.getTime();
+      // Nota larga mantenida hasta el final: cuenta como acierto.
+      if (holding && now >= holding.beat.holdEnd - JUMP_LEAD) {
+        const { beat, kind } = holding;
+        holding = null;
+        judge(kind, beat);
+      }
       beats.forEach((beat) => {
         if (!beat.judged && now - (beat.time - JUMP_LEAD) > windows.ok) {
           beat.judged = true;
-          judge('miss');
+          // Dejar pasar una nota falsa es lo correcto.
+          if (beat.type === 'fake') judge(capJudgement('perfect', glob, 'fake'), beat, '¡Finta!');
+          else judge('miss', beat);
         }
       });
       const remaining = draw(now);
-      const allJudged = beats.length && beats.every((beat) => beat.judged);
+      const allJudged = beats.length && beats.every((beat) => beat.judged) && !holding;
       if ((allJudged && remaining < -0.6) || (player.hasEnded?.() && tally.perfect + tally.good + tally.ok + tally.miss > 0)) {
         finishGame();
       }

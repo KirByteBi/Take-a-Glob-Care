@@ -96,7 +96,8 @@ export function renderGlobFigure(glob, className = '') {
 }
 
 // Panel a pantalla completa para minijuegos, paseos y competiciones.
-export function openOverlay({ title, eyebrow = '', onRequestClose = null, onClosed = null }) {
+// fullscreen: ocupa toda la pantalla (paseos, competiciones y Cuerda Rítmica).
+export function openOverlay({ title, eyebrow = '', onRequestClose = null, onClosed = null, fullscreen = false }) {
   const root = document.createElement('div');
   root.className = 'game-overlay';
   root.innerHTML = `
@@ -120,10 +121,53 @@ export function openOverlay({ title, eyebrow = '', onRequestClose = null, onClos
     });
   };
 
-  const onKey = (event) => {
-    if (event.key !== 'Escape') return;
+  // Bloqueado: durante un paseo o una prueba no se puede salir hasta terminar.
+  let locked = false;
+  let lockMessage = '';
+  const closeButton = root.querySelector('.game-close');
+
+  const warnLocked = () => {
+    let note = root.querySelector('.game-locked-note');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'game-locked-note';
+      root.querySelector('.game-header').append(note);
+    }
+    note.textContent = lockMessage;
+    note.classList.remove('is-visible');
+    requestAnimationFrame(() => note.classList.add('is-visible'));
+  };
+
+  const requestClose = () => {
+    if (locked) {
+      warnLocked();
+      return;
+    }
     if (onRequestClose) onRequestClose(ui);
     else close();
+  };
+
+  const onKey = (event) => {
+    if (event.key !== 'Escape') return;
+    requestClose();
+  };
+
+  // Pantalla completa del navegador (si lo permite). Si se sale con F11 o Esc, el panel sigue ocupando la ventana.
+  const enterFullscreen = () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      }
+    } catch (error) {
+      // El navegador no admite pantalla completa: el panel ya ocupa toda la ventana.
+    }
+  };
+  const exitFullscreen = () => {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    } catch (error) {
+      // Nada que hacer.
+    }
   };
 
   const close = () => {
@@ -132,7 +176,10 @@ export function openOverlay({ title, eyebrow = '', onRequestClose = null, onClos
     runDisposers();
     window.removeEventListener('keydown', onKey);
     root.remove();
-    if (!document.querySelector('.game-overlay')) document.body.classList.remove('has-game-overlay');
+    if (!document.querySelector('.game-overlay')) {
+      document.body.classList.remove('has-game-overlay');
+      exitFullscreen();
+    }
     if (onClosed) onClosed();
   };
 
@@ -150,20 +197,41 @@ export function openOverlay({ title, eyebrow = '', onRequestClose = null, onClos
       runDisposers();
       ui.body.innerHTML = '';
     },
+    // Impide (o vuelve a permitir) salir del panel.
+    setLocked(value, message = 'No puedes salir hasta que termine.') {
+      locked = Boolean(value);
+      lockMessage = message;
+      closeButton.disabled = locked;
+      closeButton.title = locked ? message : 'Cerrar';
+      root.classList.toggle('is-locked', locked);
+      if (!locked) root.querySelector('.game-locked-note')?.remove();
+    },
+    get locked() { return locked; },
   };
 
-  root.querySelector('.game-close').addEventListener('click', () => (onRequestClose ? onRequestClose(ui) : close()));
+  closeButton.addEventListener('click', requestClose);
   window.addEventListener('keydown', onKey);
+  if (fullscreen) {
+    root.classList.add('is-fullscreen');
+    enterFullscreen();
+  }
   return ui;
 }
 
-// Prepara un canvas nítido que se adapta al ancho del contenedor.
+// Prepara un canvas nítido que se adapta a la pantalla: al ancho del contenedor y al alto que
+// queda libre en la ventana, para que en portátiles pequeños se vea entero (por ejemplo, tu casa en el mapa).
 export function setupCanvas(canvas, aspect = 0.5, minHeight = 260, maxHeight = 400) {
   const context = canvas.getContext('2d');
   const size = { width: 0, height: 0 };
   const resize = () => {
     const width = canvas.parentElement.clientWidth || 640;
-    const height = Math.max(minHeight, Math.min(maxHeight, width * aspect));
+    const panel = canvas.closest('.game-body');
+    const top = canvas.getBoundingClientRect().top - (panel?.getBoundingClientRect().top ?? 0);
+    const viewport = window.visualViewport?.height ?? window.innerHeight;
+    // Espacio para la cabecera, los botones de debajo y un margen.
+    const available = Math.max(180, viewport - 170 - Math.max(0, top));
+    const ceiling = Math.min(maxHeight, available);
+    const height = Math.max(Math.min(minHeight, ceiling), Math.min(ceiling, width * aspect));
     const ratio = window.devicePixelRatio || 1;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
@@ -174,8 +242,18 @@ export function setupCanvas(canvas, aspect = 0.5, minHeight = 260, maxHeight = 4
     size.height = height;
   };
   resize();
+  // Al entrar en pantalla completa cambia el espacio disponible: se recalcula.
+  const delayed = () => setTimeout(resize, 120);
   window.addEventListener('resize', resize);
-  return { context, size, dispose: () => window.removeEventListener('resize', resize) };
+  document.addEventListener('fullscreenchange', delayed);
+  return {
+    context,
+    size,
+    dispose: () => {
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('fullscreenchange', delayed);
+    },
+  };
 }
 
 export function startLoop(update) {
@@ -196,7 +274,7 @@ export function startLoop(update) {
   };
 }
 
-export function drawGlobSprite(context, glob, x, groundY, size, { flip = false, squash = 1 } = {}) {
+export function drawGlobSprite(context, glob, x, groundY, size, { flip = false, squash = 1, rotate = 0 } = {}) {
   const image = loadImage(getGlobArt(glob));
   if (!image.complete || !image.naturalWidth) {
     context.fillStyle = getSpecies(glob.speciesId).color;
@@ -207,6 +285,12 @@ export function drawGlobSprite(context, glob, x, groundY, size, { flip = false, 
   }
   context.save();
   context.translate(x, groundY);
+  if (rotate) {
+    // Gira sobre el centro del dibujo, no sobre los pies.
+    context.translate(0, -size * 0.3);
+    context.rotate(rotate);
+    context.translate(0, size * 0.3);
+  }
   if (flip) context.scale(-1, 1);
   context.scale(1 / squash, squash);
   // La ilustración ocupa aproximadamente el 60 % inferior del lienzo cuadrado.

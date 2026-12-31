@@ -348,7 +348,7 @@ function rollGift(env) {
 export async function startWalk(env) {
   const { state } = env;
   if (!state.globs.length) return;
-  const ui = openOverlay({ title: 'Pasear', eyebrow: 'Exploración', onClosed: env.onClosed });
+  const ui = openOverlay({ title: 'Pasear', eyebrow: 'Exploración', onClosed: env.onClosed, fullscreen: true });
   playMusic('paseo-pegajoso');
 
   const chosenId = await showScreen(ui, `
@@ -502,6 +502,8 @@ function createDialog(ui) {
 
 async function runWalk(env, ui, glob, map, route) {
   const { state } = env;
+  // Durante el paseo no se puede salir: hay que volver a casa.
+  ui.setLocked(true, `Estás de paseo con ${glob.name}: no puedes salir hasta volver a casa.`);
   const species = getSpecies(glob.speciesId);
   ui.resetScreen();
   ui.body.classList.add('walk-body');
@@ -742,6 +744,7 @@ async function runWalk(env, ui, glob, map, route) {
     state.stats.walks = (state.stats.walks ?? 0) + 1;
     env.save();
     if (ui.closed) return;
+    ui.setLocked(false);
     tip.textContent = '';
     await showScreen(ui, `
       <div class="result-banner is-win"><span>⌂</span><div><h3>¡Paseo terminado!</h3><small>${escapeHtml(glob.name)} ha vuelto a casa tras ${Math.round(length)} unidades de recorrido.</small></div></div>

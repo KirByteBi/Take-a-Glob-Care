@@ -77,6 +77,8 @@ import { getArtBounds } from './art-bounds.js';
 import { getMusicSettings, playMusic, setMusicMuted, setMusicVolume } from './music.js';
 import { startCompetition } from './competitions.js';
 import { startRhythm } from './rhythm.js';
+import { startTrickLesson } from './trick-lesson.js';
+import { TRICKS, getTrickLevel, getTrickMastery } from './tricks.js';
 import { openBotConversation, startWalk } from './walk.js';
 
 const BUILD_ID = __BUILD_ID__;
@@ -470,6 +472,7 @@ function renderActivities(glob) {
       <div class="section-heading"><div><span class="eyebrow">Minijuegos y actividades</span><h2>Sin presión</h2></div></div>
       <div class="activity-grid">
         <article class="activity-card card"><span class="activity-icon">♪</span><div><h3>Cuerda Rítmica</h3><p>Haz que ${escapeHtml(glob.name)} salte al ritmo de una canción del juego, de un MP3 o de una URL. Consigue monedas al completarla.</p></div><button class="primary-button" data-action="start-rhythm">Jugar</button></article>
+        <article class="activity-card card"><span class="activity-icon">⟳</span><div><h3>Trucos</h3><p>Enseña a ${escapeHtml(glob.name)} trucos dibujando gestos con el ratón o el dedo. Repítelos para dominarlos y superar las notas especiales de la Cuerda Rítmica.</p></div><button class="primary-button" data-action="start-tricks">Enseñar</button></article>
         <article class="activity-card card"><span class="activity-icon">⌂</span><div><h3>Pasear</h3><p>Traza una ruta por el mapa, visita parques, piscinas y tiendas de gangas, y busca regalos. Rendimiento: ${Math.round(glob.stamina)} / ${getStaminaCap(glob)}.</p></div><button class="primary-button" data-action="start-walk">Salir de paseo</button></article>
       </div>
       <div class="section-heading"><div><span class="eyebrow">Cuidadores</span><h2>Otros cuidadores del barrio</h2></div></div>
@@ -867,6 +870,7 @@ function renderProfile(glob) {
           <div class="skill-row"><span>Natación</span><strong>${Math.round(glob.skills.swim)} / 100</strong></div>
           ${TRAINING_STATS.map((stat) => `<div class="skill-row training-row" title="${escapeHtml(stat.description)}"><span>${stat.label}</span><em class="mini-meter"><i style="width:${Math.round(glob.training?.[stat.id] ?? 0)}%"></i></em><strong>${Math.round(glob.training?.[stat.id] ?? 0)} / 100</strong></div>`).join('')}
           <p class="training-note">El frisbee entrena la recogida, la pelota la velocidad, la cuerda la concentración y los huesos el aguante. Cada cualidad sube como mucho 12 puntos al día.</p>
+          ${TRICKS.map((trick) => `<div class="skill-row" title="${escapeHtml(trick.noteText)}"><span>${trick.icon} ${escapeHtml(trick.name)}</span><strong>${getTrickLevel(glob, trick.id) >= getTrickMastery(glob) ? 'Dominado' : `${getTrickLevel(glob, trick.id)} / ${getTrickMastery(glob)}`}</strong></div>`).join('')}
           <div class="skill-row"><span>Rendimiento de paseo</span><strong>${Math.round(glob.stamina)} / ${getStaminaCap(glob)}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>${evolutionBonuses.trait}</span><strong>Etapa ${evolutionBonuses.stage + 1}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>Capacidad de aprendizaje</span><strong>${evolutionBonuses.learningPercent ? `+${evolutionBonuses.learningPercent}%` : 'Base'}</strong></div>
@@ -2033,6 +2037,7 @@ app.addEventListener('click', (event) => {
   }
   if (action === 'go-home') navigate('home');
   if (action === 'start-rhythm') startRhythm(env);
+  if (action === 'start-tricks') startTrickLesson(env);
   if (action === 'start-walk') startWalk(env);
   if (action === 'face-touch') reactToFace();
   if (action === 'pet-quick' && event.detail === 0) rewardPetting();
