@@ -25,6 +25,7 @@ import {
   changeNeeds,
   claimDailyPlayReward,
   completeContest,
+  createInitialState,
   evolveGlob,
   getActiveGlob,
   getCareAverage,
@@ -35,6 +36,7 @@ import {
   getStaminaCap,
   keepCurrentForm,
   loadState,
+  importState,
   meetsUnlock,
   purchaseEvolution,
   resetSave,
@@ -61,12 +63,16 @@ import {
   getActivityBlock,
   getRestStatus,
   getRestCostFactor,
+  isRestProtected,
+  protectRest,
+  restoreRest,
+  hasSeenCaretaker,
   REST_COSTS,
 } from './game-state.js';
 import {
   ACCESSORIES,
   ACCESSORY_SLOTS,
-  BOTS,
+  CARETAKERS,
   COMPETITIONS,
   COMPETITION_LEVELS,
   canEquipAccessory,
@@ -106,6 +112,17 @@ import {
   storeFurniture,
 } from './interior-data.js';
 import { openBotConversation, startWalk } from './walk.js';
+import {
+  createAccount,
+  flushCloudSave,
+  getAccountUsername,
+  getExistingSession,
+  loadCloudState,
+  saveCloudStateNow,
+  scheduleCloudSave,
+  signInAccount,
+  signOutAccount,
+} from './supabase.js';
 
 const BUILD_ID = __BUILD_ID__;
 const UPDATE_ATTEMPT_PREFIX = 'take-a-glob-care:update-attempt:';
@@ -163,6 +180,40 @@ let faceReactionTimeout = null;
 let dragSession = null;
 let decorMode = false;
 let interiorTab = 'furniture';
+const ACCOUNT_OFFLINE_KEY = 'take-a-glob-care:offline-mode';
+const ACCOUNT_OWNER_KEY = 'take-a-glob-care:local-owner';
+const ACCOUNT_SAVE_PREFIX = 'take-a-glob-care:account-save:';
+const ACCOUNT_DIRTY_PREFIX = 'take-a-glob-care:account-dirty:';
+const accountSaveKey = (userId) => `${ACCOUNT_SAVE_PREFIX}${userId}`;
+const accountDirtyKey = (userId) => `${ACCOUNT_DIRTY_PREFIX}${userId}`;
+const isAccountLocalDirty = (userId) => localStorage.getItem(accountDirtyKey(userId)) === 'true';
+const markAccountLocalDirty = (userId) => localStorage.setItem(accountDirtyKey(userId), 'true');
+const clearAccountLocalDirty = (userId) => localStorage.removeItem(accountDirtyKey(userId));
+const readAccountLocalState = (userId) => {
+  try {
+    const value = localStorage.getItem(accountSaveKey(userId));
+    return value ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
+};
+const writeAccountLocalState = (userId, value) => {
+  if (!userId || !value) return;
+  localStorage.setItem(accountSaveKey(userId), JSON.stringify(value));
+};
+let account = {
+  loading: true,
+  busy: false,
+  user: null,
+  username: '',
+  cloudWritable: false,
+  offline: localStorage.getItem(ACCOUNT_OFFLINE_KEY) === 'true',
+  message: '',
+  messageKind: '',
+  saveStatus: 'local',
+  conflict: null,
+};
+let accountPanelOpen = false;
 const lastFaceReactionByGlob = new Map();
 
 const escapeHtml = (value) =>
@@ -271,7 +322,300 @@ function blockedByRest() {
   return Boolean(message);
 }
 
+function accountRememberedName() {
+  return localStorage.getItem('take-a-glob-care:account-name')
+    || localStorage.getItem('glob_login_username')
+    || localStorage.getItem('glob_username')
+    || '';
+}
+
+function renderAccountForm({ compact = false } = {}) {
+  return `
+    <div class="account-fields ${compact ? 'is-compact' : ''}">
+      <label>Usuario de Glob Defenders<input id="account-username" type="text" minlength="3" maxlength="24" autocomplete="username" value="${escapeHtml(accountRememberedName())}" placeholder="Tu usuario" /></label>
+      <label>Contraseña<input id="account-password" type="password" minlength="6" autocomplete="current-password" placeholder="Tu contraseña" /></label>
+      <div class="account-actions">
+        <button type="button" class="primary-button" data-action="account-login" ${account.busy ? 'disabled' : ''}>Entrar</button>
+        <button type="button" class="secondary-button" data-action="account-create" ${account.busy ? 'disabled' : ''}>Crear cuenta</button>
+      </div>
+      ${account.message ? `<p class="account-message is-${account.messageKind || 'info'}">${escapeHtml(account.message)}</p>` : ''}
+    </div>`;
+}
+
+function renderAccountGate() {
+  app.innerHTML = `
+    <main class="account-gate">
+      <section class="account-gate-art" aria-hidden="true"><span class="brand-mark">G</span><i></i><i></i><i></i></section>
+      <section class="account-gate-card">
+        <span class="eyebrow">Cuenta Glob compartida</span>
+        <h1>Tu Glob te espera.</h1>
+        ${account.loading
+          ? '<div class="account-loading"><span></span><p>Comprobando tu sesión de Glob Defenders…</p></div>'
+          : `<p>Usa el mismo usuario y contraseña de Glob Defenders o Super Glob Maker. Tu partida se guardará en la nube sin reemplazar el progreso de los otros juegos.</p>
+            ${renderAccountForm()}
+            <button type="button" class="text-button" data-action="account-offline" ${account.busy ? 'disabled' : ''}>Continuar solo en este dispositivo</button>`}
+      </section>
+    </main>`;
+}
+
+function renderAccountPanel() {
+  if (!accountPanelOpen) return '';
+  const canClose = Boolean((account.user || account.offline) && !account.conflict);
+  return `
+    <div class="modal-backdrop account-backdrop">
+      <section class="modal-card compact-modal account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title">
+        ${canClose ? '<button type="button" class="modal-close" data-action="account-close" aria-label="Cerrar">×</button>' : ''}
+        <span class="eyebrow">Cuenta y guardado</span>
+        ${account.conflict ? `
+          <h2 id="account-title">Hay dos partidas distintas</h2>
+          <p>Esta cuenta avanzó en la nube y también en este dispositivo mientras no podía sincronizar. Elige cuál conservar; no sustituiremos ninguna sin tu permiso.</p>
+          <div class="account-conflict-grid">
+            <button type="button" class="account-conflict-option" data-action="account-conflict-local"><strong>Este dispositivo</strong><small>Último guardado: ${new Date(account.conflict.local.lastUpdatedAt || 0).toLocaleString('es-ES')}</small></button>
+            <button type="button" class="account-conflict-option" data-action="account-conflict-cloud"><strong>La nube</strong><small>Último guardado: ${new Date(account.conflict.cloud.lastUpdatedAt || 0).toLocaleString('es-ES')}</small></button>
+          </div>
+        ` : account.user ? `
+          <h2 id="account-title">${escapeHtml(account.username)}</h2>
+          <div class="account-cloud-state"><span>☁</span><div><strong>Conectado a Glob Defenders</strong><small data-account-save-label>${account.saveStatus === 'saving' ? 'Guardando…' : account.saveStatus === 'error' ? 'Error de nube · copia local segura' : 'Partida guardada en este dispositivo y en Supabase'}</small></div></div>
+          ${account.message ? `<p class="account-message is-${account.messageKind || 'info'}">${escapeHtml(account.message)}</p>` : ''}
+          ${!account.cloudWritable ? '<button type="button" class="primary-button" data-action="account-retry-cloud" ' + (account.busy ? 'disabled' : '') + '>Reintentar sincronización</button>' : ''}
+          <button type="button" class="secondary-button" data-action="account-signout" ${account.busy ? 'disabled' : ''}>Cerrar sesión</button>
+        ` : `
+          <h2 id="account-title">Conectar una cuenta</h2>
+          <p>La partida local se subirá si esa cuenta todavía no tiene una partida de TaGC.</p>
+          ${renderAccountForm({ compact: true })}
+        `}
+      </section>
+    </div>`;
+}
+
+function updateAccountLabels() {
+  document.querySelectorAll('[data-account-save-label]').forEach((label) => {
+    label.textContent = account.saveStatus === 'saving'
+      ? 'Guardando…'
+      : account.saveStatus === 'error'
+        ? 'Error de nube · copia local segura'
+        : account.user
+          ? 'Guardado local y en Supabase'
+          : 'Solo en este dispositivo';
+  });
+}
+
+async function connectAccountSession(session, { created = false } = {}) {
+  const userId = session.user.id;
+  const previousOwner = localStorage.getItem(ACCOUNT_OWNER_KEY);
+  const accountLocal = readAccountLocalState(userId);
+  // Una cuenta nunca hereda automáticamente la partida local de otra cuenta.
+  const safeLocalCandidate = accountLocal
+    ?? (previousOwner === userId || !previousOwner ? state : createInitialState());
+
+  account.user = session.user;
+  account.username = getAccountUsername(session.user);
+  account.offline = false;
+  account.cloudWritable = false;
+  account.conflict = null;
+  account.saveStatus = 'saving';
+  localStorage.removeItem(ACCOUNT_OFFLINE_KEY);
+  localStorage.setItem('take-a-glob-care:account-name', account.username);
+  localStorage.setItem('glob_login_username', account.username.toLowerCase());
+  localStorage.setItem(ACCOUNT_OWNER_KEY, userId);
+
+  let offlineHours = 0;
+  let cloudState = null;
+  let cloudLoadFailed = false;
+  try {
+    cloudState = await loadCloudState(userId);
+  } catch (error) {
+    cloudLoadFailed = true;
+    console.error('No se pudo cargar la partida de Supabase:', error);
+  }
+
+  if (cloudLoadFailed) {
+    state = importState(safeLocalCandidate);
+    account.message = 'Has iniciado sesión, pero la nube no respondió. La copia de esta cuenta sigue segura y no se subirá nada hasta resolver la conexión.';
+    account.messageKind = 'error';
+    account.saveStatus = 'error';
+  } else {
+    const localDirty = isAccountLocalDirty(userId);
+    const hasConflict = Boolean(cloudState && accountLocal && localDirty
+      && JSON.stringify(cloudState) !== JSON.stringify(accountLocal));
+    if (hasConflict) {
+      state = importState(accountLocal);
+      account.conflict = { local: accountLocal, cloud: cloudState };
+      account.message = 'Elige qué partida debe continuar.';
+      account.messageKind = 'info';
+      account.saveStatus = 'error';
+      account.loading = false;
+      account.busy = false;
+      accountPanelOpen = true;
+      view = state.hasAdopted ? 'home' : 'adoption';
+      render();
+      return;
+    }
+
+    if (cloudState) {
+      state = importState(cloudState);
+      account.message = 'Partida de TaGC cargada desde la nube.';
+    } else {
+      state = importState(safeLocalCandidate);
+      account.message = created ? 'Cuenta creada y partida vinculada.' : 'Tu partida local ya está vinculada a esta cuenta.';
+    }
+    account.messageKind = 'success';
+  }
+
+  offlineHours = applyTimeDecay(state);
+  saveState(state);
+  writeAccountLocalState(userId, state);
+
+  if (!cloudLoadFailed) {
+    try {
+      await saveCloudStateNow(userId, state);
+      clearAccountLocalDirty(userId);
+      account.cloudWritable = true;
+      account.saveStatus = 'saved';
+    } catch (error) {
+      console.error('La partida se cargó, pero no pudo guardarse en Supabase:', error);
+      account.message = 'La partida está abierta y segura en este dispositivo, pero la nube no acepta guardados todavía. Reintenta antes de jugar en otro dispositivo.';
+      account.messageKind = 'error';
+      account.cloudWritable = false;
+      account.saveStatus = 'error';
+    }
+  }
+
+  view = state.hasAdopted ? 'home' : 'adoption';
+  account.loading = false;
+  account.busy = false;
+  accountPanelOpen = false;
+  if (offlineHours > 0.25 && state.hasAdopted) {
+    setTimeout(() => showBombot('Mientras no estabas, tus Globs han seguido descansando. Pasa a ver cómo se encuentran.'), 500);
+  }
+  handleNeglect({ announceWarnings: true });
+  render();
+}
+
+function applyAccountStartupDecay() {
+  const offlineHours = applyTimeDecay(state);
+  if (offlineHours > 0) saveState(state);
+  if (offlineHours > 0.25 && state.hasAdopted) {
+    setTimeout(() => showBombot('Mientras no estabas, tus Globs han seguido descansando. Pasa a ver cómo se encuentran.'), 500);
+  }
+  handleNeglect({ announceWarnings: true });
+}
+
+async function initializeAccount() {
+  try {
+    const session = await getExistingSession();
+    if (session) {
+      await connectAccountSession(session);
+      return;
+    }
+  } catch (error) {
+    console.error('No se pudo comprobar la sesión Supabase:', error);
+    account.message = 'No se pudo comprobar la cuenta. Puedes jugar localmente y conectarla más tarde.';
+    account.messageKind = 'error';
+  }
+  account.loading = false;
+  if (account.offline) applyAccountStartupDecay();
+  render();
+}
+
+async function submitAccount(mode) {
+  if (account.busy) return;
+  const username = document.querySelector('#account-username')?.value.trim() ?? '';
+  const password = document.querySelector('#account-password')?.value ?? '';
+  localStorage.setItem('take-a-glob-care:account-name', username);
+  account.busy = true;
+  account.message = mode === 'create' ? 'Creando la cuenta…' : 'Iniciando sesión…';
+  account.messageKind = 'info';
+  render();
+  try {
+    const session = mode === 'create'
+      ? await createAccount(username, password)
+      : await signInAccount(username, password);
+    await connectAccountSession(session, { created: mode === 'create' });
+  } catch (error) {
+    account.busy = false;
+    account.message = error.message || 'No se pudo conectar la cuenta.';
+    account.messageKind = 'error';
+    render();
+    setTimeout(() => document.querySelector('#account-password')?.focus(), 0);
+  }
+}
+
+async function resolveAccountConflict(source) {
+  if (!account.user || !account.conflict || account.busy) return;
+  account.busy = true;
+  const chosen = source === 'cloud' ? account.conflict.cloud : account.conflict.local;
+  account.conflict = null;
+  state = importState(chosen);
+  const offlineHours = applyTimeDecay(state);
+  saveState(state);
+  writeAccountLocalState(account.user.id, state);
+  view = state.hasAdopted ? 'home' : 'adoption';
+  try {
+    await saveCloudStateNow(account.user.id, state);
+    clearAccountLocalDirty(account.user.id);
+    account.cloudWritable = true;
+    account.saveStatus = 'saved';
+    account.message = source === 'cloud' ? 'Se conserva la partida de la nube.' : 'Se conserva la partida de este dispositivo y ya se actualizó la nube.';
+    account.messageKind = 'success';
+  } catch (error) {
+    console.error('No se pudo guardar la resolución del conflicto:', error);
+    account.cloudWritable = false;
+    account.saveStatus = 'error';
+    account.message = 'La elección está guardada en este dispositivo, pero aún no pudo subirse. Reintenta la sincronización.';
+    account.messageKind = 'error';
+  }
+  account.busy = false;
+  accountPanelOpen = false;
+  if (offlineHours > 0.25 && state.hasAdopted) setTimeout(() => showBombot('Mientras no estabas, tus Globs han seguido descansando.'), 500);
+  handleNeglect({ announceWarnings: true });
+  render();
+}
+
+async function retryCloudConnection() {
+  if (!account.user || account.busy) return;
+  account.busy = true;
+  account.message = 'Comprobando la partida de la nube antes de permitir nuevos guardados…';
+  account.messageKind = 'info';
+  render();
+  await connectAccountSession({ user: account.user });
+}
+
+async function disconnectAccount() {
+  if (!account.user || account.busy) return;
+  account.busy = true;
+  render();
+  try {
+    writeAccountLocalState(account.user.id, state);
+    const { saveError, signOutError } = await signOutAccount();
+    const signOutWarning = saveError || signOutError;
+    account = {
+      ...account,
+      loading: false,
+      busy: false,
+      user: null,
+      username: '',
+      cloudWritable: false,
+      offline: false,
+      message: signOutWarning ? 'Sesión cerrada en este dispositivo. Quedó un cambio sin subir o no se pudo avisar al servidor, pero la copia de esa cuenta sigue guardada localmente.' : '',
+      messageKind: signOutWarning ? 'error' : '',
+      saveStatus: 'local',
+    };
+    localStorage.removeItem(ACCOUNT_OFFLINE_KEY);
+    accountPanelOpen = false;
+  } catch (error) {
+    account.busy = false;
+    account.message = error.message || 'No se pudo cerrar la sesión.';
+    account.messageKind = 'error';
+  }
+  render();
+}
+
 function render() {
+  if (account.loading || (!account.user && !account.offline)) {
+    renderAccountGate();
+    return;
+  }
   applyTimeDecay(state);
   updateHomeMusic();
   if (!state.hasAdopted) {
@@ -301,6 +645,7 @@ function render() {
       </main>
       ${renderNavigation()}
       ${modal ? renderModal() : ''}
+      ${renderAccountPanel()}
     </div>
   `;
 
@@ -345,6 +690,14 @@ function refreshMusicToggle() {
   button.title = label;
 }
 
+function renderAccountButton() {
+  const label = account.user ? account.username : 'Partida local';
+  const status = account.user
+    ? account.saveStatus === 'saving' ? 'Guardando…' : account.saveStatus === 'error' ? 'Nube sin conexión' : 'En la nube'
+    : 'Solo dispositivo';
+  return `<button type="button" class="account-chip ${account.saveStatus === 'error' ? 'has-error' : ''}" data-action="account-open" title="Cuenta y guardado"><span>${account.user ? '☁' : '○'}</span><span><strong>${escapeHtml(label)}</strong><small data-account-save-label>${escapeHtml(status)}</small></span></button>`;
+}
+
 function renderHeader(glob) {
   return `
     <header class="topbar">
@@ -353,6 +706,7 @@ function renderHeader(glob) {
         <span><strong>Take a Glob Care</strong><small>${escapeHtml(glob.name)} está ${getMood(glob).label.toLowerCase()}</small></span>
       </button>
       ${renderMusicControl()}
+      ${renderAccountButton()}
       <div class="wallet" aria-label="Monedas y experiencia">
         <div class="caretaker-xp" title="Experiencia global de cuidador"><span>✦</span><strong>${formatNumber(state.progression.globalXp)} XP</strong></div>
         ${renderCurrency('pycoins', 'PyCoins', true)}
@@ -512,6 +866,7 @@ function renderCompetitionCard(competition, glob) {
 
 function renderActivities(glob) {
   const species = getSpecies(glob.speciesId);
+  const knownCaretakers = CARETAKERS.filter((bot) => hasSeenCaretaker(state, bot.id));
   return `
     <section class="page-stack activities-page">
       <div class="page-hero contests-hero">
@@ -528,11 +883,12 @@ function renderActivities(glob) {
       </div>
       <div class="section-heading"><div><span class="eyebrow">Cuidadores</span><h2>Otros cuidadores del barrio</h2></div></div>
       <div class="bot-grid">
-        ${BOTS.map((bot) => {
+        ${knownCaretakers.length ? knownCaretakers.map((bot) => {
           const botGlob = getBotGlob(bot, state);
           const botSpecies = getSpecies(botGlob.speciesId);
-          return `<button type="button" class="bot-card card" data-talk-bot="${bot.id}" style="--species-color:${botSpecies.color}"><img src="${getGlobArt(botGlob)}" alt="" /><span><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(botGlob.name)} · forma ${botGlob.evolution + 1}</small></span></button>`;
-        }).join('')}
+          const companionLabel = bot.isBombot ? 'Electric · Worker · Obsidian' : `${botGlob.name} · forma ${botGlob.evolution + 1}`;
+          return `<button type="button" class="bot-card card" data-talk-bot="${bot.id}" style="--species-color:${botSpecies.color}"><img src="${getGlobArt(botGlob)}" alt="" /><span><strong>${escapeHtml(bot.name)}</strong><small>${escapeHtml(companionLabel)}</small></span></button>`;
+        }).join('') : '<div class="unknown-caretakers card"><span>?</span><div><strong>Aún no conoces a nadie del barrio</strong><p>Encuentra cuidadores durante los paseos para poder hablar con ellos aquí.</p></div></div>'}
       </div>
     </section>
   `;
@@ -559,7 +915,7 @@ function renderNeed(glob, need) {
 function renderRestRow(glob) {
   const value = rounded(glob.rest ?? 100);
   return `
-    <div class="need-row rest-row" title="Dormir mejora el rendimiento. Agotado, rinde menos y aguanta menos días sin cuidados.">
+    <div class="need-row rest-row ${isRestProtected(glob) ? 'is-protected' : ''}" title="Dormir mejora el rendimiento. El café conserva el sueño durante unas horas; la leche lo recupera.">
       <span class="need-icon" style="--need-color:#8a7ee0">☾</span>
       <div class="need-content">
         <div><span>Sueño</span><small>${getRestStatus(glob)}</small></div>
@@ -1641,12 +1997,18 @@ function useCareItem(item) {
     showToast(`${glob.name} no quiere ${item.name.toLowerCase()}. Mejor véndelo en Segunda mano.`, '!');
     return;
   }
+  if (item.restProtectionHours && isAsleep(glob)) {
+    showToast(`${glob.name} está durmiendo. El café será más útil cuando se despierte.`, '☾');
+    return;
+  }
   if ((state.inventory[item.id] ?? 0) <= 0 || !consumeInventoryItem(item)) {
     showToast(`${item.name} ya no está en tu mochila.`, '!');
     return;
   }
 
   changeNeeds(glob, item.changes);
+  const restoredRest = item.restBoost ? restoreRest(glob, item.restBoost) : 0;
+  if (item.restProtectionHours) protectRest(glob, item.restProtectionHours);
   markCared(glob);
   if (item.staminaBoost) addStamina(glob, item.staminaBoost);
   if (item.swimBoost) addSwimSkill(glob, item.swimBoost);
@@ -1660,7 +2022,8 @@ function useCareItem(item) {
   createEffects(item.effect);
   document.querySelector('#glob-interaction')?.classList.add('is-reacting');
   actionLocked = true;
-  showToast(`${item.name}: ${item.reaction}${bonusXp ? ` · +${bonusXp} XP` : ''}`, '✦');
+  const restNote = restoredRest ? ` · Sueño +${Math.round(restoredRest)}` : item.restProtectionHours ? ` · Sueño protegido ${item.restProtectionHours} h` : '';
+  showToast(`${item.name}: ${item.reaction}${bonusXp ? ` · +${bonusXp} XP` : ''}${restNote}`, '✦');
   if (evolutionUnlockedNow) {
     setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. La decisión está disponible en su ficha.`), 350);
   } else {
@@ -2108,8 +2471,8 @@ app.addEventListener('click', (event) => {
 
   const botButton = event.target.closest('[data-talk-bot]');
   if (botButton) {
-    const bot = BOTS.find((candidate) => candidate.id === botButton.dataset.talkBot);
-    if (bot) openBotConversation(env, bot);
+    const bot = CARETAKERS.find((candidate) => candidate.id === botButton.dataset.talkBot);
+    if (bot && hasSeenCaretaker(state, bot.id)) openBotConversation(env, bot);
     return;
   }
 
@@ -2267,6 +2630,34 @@ app.addEventListener('click', (event) => {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
+
+  if (action === 'account-login') { void submitAccount('login'); return; }
+  if (action === 'account-create') { void submitAccount('create'); return; }
+  if (action === 'account-offline') {
+    account.loading = false;
+    account.offline = true;
+    account.message = '';
+    accountPanelOpen = false;
+    localStorage.setItem(ACCOUNT_OFFLINE_KEY, 'true');
+    applyAccountStartupDecay();
+    render();
+    return;
+  }
+  if (action === 'account-open') {
+    accountPanelOpen = true;
+    render();
+    return;
+  }
+  if (action === 'account-close') {
+    accountPanelOpen = false;
+    account.message = '';
+    render();
+    return;
+  }
+  if (action === 'account-signout') { void disconnectAccount(); return; }
+  if (action === 'account-retry-cloud') { void retryCloudConnection(); return; }
+  if (action === 'account-conflict-local') { void resolveAccountConflict('local'); return; }
+  if (action === 'account-conflict-cloud') { void resolveAccountConflict('cloud'); return; }
 
   if (action === 'first-adopt') {
     const input = document.querySelector('#glob-name');
@@ -2456,14 +2847,30 @@ app.addEventListener('click', (event) => {
   }
 });
 
-const offlineHours = applyTimeDecay(state);
-if (offlineHours > 0.25 && state.hasAdopted) {
-  saveState(state);
-  setTimeout(() => showBombot('Mientras no estabas, tus Globs han seguido descansando. Pasa a ver cómo se encuentran.'), 500);
-}
+window.addEventListener('tagc:state-saved', (event) => {
+  if (account.user) {
+    writeAccountLocalState(account.user.id, event.detail);
+    markAccountLocalDirty(account.user.id);
+  }
+  if (account.user && account.cloudWritable) scheduleCloudSave(account.user.id, event.detail);
+});
+
+window.addEventListener('tagc:cloud-status', (event) => {
+  account.saveStatus = event.detail?.status ?? account.saveStatus;
+  if (account.user && account.saveStatus === 'saved') clearAccountLocalDirty(account.user.id);
+  if (event.detail?.message) {
+    account.message = event.detail.message;
+    account.messageKind = account.saveStatus === 'error' ? 'error' : 'info';
+  }
+  updateAccountLabels();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && account.user) void flushCloudSave();
+});
 
 setInterval(() => {
-  if (!state.hasAdopted || actionLocked) return;
+  if (!state.hasAdopted || actionLocked || account.loading || (!account.user && !account.offline)) return;
   const elapsed = applyTimeDecay(state);
   if (elapsed > 0) saveState(state);
   // No se interrumpe una actividad en curso.
@@ -2471,4 +2878,4 @@ setInterval(() => {
 }, 30_000);
 
 render();
-handleNeglect({ announceWarnings: true });
+void initializeAccount();

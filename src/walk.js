@@ -6,6 +6,8 @@ import {
   canPerform,
   changeNeeds,
   getStaminaCap,
+  hasSeenCaretaker,
+  markCaretakerSeen,
   meetsUnlock,
 } from './game-state.js';
 import {
@@ -45,6 +47,10 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 /* ------------------------------------------------------------------ */
 
 export async function openBotConversation(env, bot) {
+  if (!hasSeenCaretaker(env.state, bot.id)) {
+    env.toast?.('Primero tienes que conocer a este cuidador durante un paseo.', '?');
+    return;
+  }
   const ui = openOverlay({ title: `${getCaretakerTitle(bot)}: ${bot.name}`, eyebrow: 'Cuidadores', onClosed: env.onClosed });
   const glob = env.getGlob();
   const botGlob = getBotGlob(bot, env.state);
@@ -560,6 +566,13 @@ async function runWalk(env, ui, glob, map, route) {
   let clock = 0;
   const setFlash = (text, seconds = 2) => { flash = text; flashTimer = seconds; };
 
+  const rememberCaretaker = (bot) => {
+    if (!markCaretakerSeen(state, bot.id)) return false;
+    env.save();
+    env.toast?.(`${bot.name} ya aparece entre tus contactos.`, '+');
+    return true;
+  };
+
   const handlePlace = async (place) => {
     if (place.type === 'mystery') {
       place.done = true;
@@ -571,6 +584,7 @@ async function runWalk(env, ui, glob, map, route) {
         [{ id: 'ok', label: 'Guardar' }]);
       } else {
         const bot = pickRandomBot([], { state, glob });
+        rememberCaretaker(bot);
         const botGlob = getBotGlob(bot, state);
         const compatibility = getGlobCompatibility(glob, botGlob);
         if (compatibility.id === 'great') changeNeeds(glob, { friendship: 1.2, fun: 6 });
@@ -604,6 +618,7 @@ async function runWalk(env, ui, glob, map, route) {
     if (place.type === 'park') {
       place.done = true;
       const bot = pickRandomBot([], { state, glob });
+      rememberCaretaker(bot);
       const botGlob = getBotGlob(bot, state);
       const dialogue = getBotDialogue(bot, glob);
       const hasFrisbee = ITEM_CATALOG.some((item) => item.category === 'frisbee' && (state.inventory[item.id] ?? 0) > 0);

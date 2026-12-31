@@ -10,6 +10,7 @@ export const escapeHtml = (value) =>
     .replaceAll("'", '&#039;');
 
 export function getGlobArt(glob) {
+  if (glob?.artOverride) return glob.artOverride;
   const species = getSpecies(glob.speciesId);
   return species.forms[Math.min(glob.evolution ?? 0, species.forms.length - 1)] ?? species.art;
 }

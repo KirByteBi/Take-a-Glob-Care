@@ -159,9 +159,9 @@ export function getPerformance(glob, activity) {
   const care = ['food', 'water', 'clean', 'fun'].reduce((sum, key) => sum + (glob.needs?.[key] ?? 0), 0) / 400;
   const evolution = Math.min(1, (glob.evolution ?? 0) / 3);
   const familyBonus = FAMILY_ACTIVITY_BONUS[glob.speciesId]?.[ACTIVITY_FAMILY[activity] ?? activity] ?? 0;
-  // Sueño: descansado (60 o más) rinde entero; agotado, al 60 % (misma fórmula que getRestFactor).
+  // Sueño: descansado (60 o más) rinde entero; agotado, al 75 %.
   const rest = glob.rest ?? 100;
-  const restFactor = rest >= 60 ? 1 : 0.6 + 0.4 * (rest / 60);
+  const restFactor = rest >= 60 ? 1 : 0.75 + 0.25 * (rest / 60);
   return Math.max(0.05, Math.min(1, (0.04 + trained * 0.62 + xpPart * 0.08 + friendship * 0.1 + care * 0.08 + evolution * 0.08 + familyBonus) * restFactor));
 }
 
@@ -192,15 +192,20 @@ export const BOTS = [
   { id: 'mika', name: 'Mika', gender: 'f', speciesId: 'yellow', baseEvolution: 1, style: 'neutral' },
   { id: 'moonlight', name: 'Moonlight', gender: 'f', speciesId: 'white', baseEvolution: 1, style: 'neutral' },
   { id: 'cred', name: 'Cred', gender: 'm', speciesId: 'black', baseEvolution: 1, style: 'neutral' },
-  { id: 'juser', name: 'Juser', gender: 'm', speciesId: 'gray', baseEvolution: 1, style: 'neutral' },
-  { id: 'vicapel', name: 'Vicapel', gender: 'm', speciesId: 'green', baseEvolution: 2, style: 'neutral' },
-].map((bot) => ({ ...bot, globName: `Glob de ${bot.name}` }));
+  { id: 'juser', name: 'Juser', gender: 'm', speciesId: 'explosive', fixedEvolution: 0, baseEvolution: 0, style: 'neutral', globName: 'Bomb Glob' },
+  { id: 'vicapel', name: 'Vicapel', gender: 'm', speciesId: 'marine', fixedEvolution: 0, baseEvolution: 0, style: 'neutral', globName: 'Crewmate Glob' },
+  // Tilo cuida de Sprout Glob y disfruta enseñando con paciencia.
+  { id: 'tilo', name: 'Tilo', gender: 'm', speciesId: 'brown', fixedEvolution: 0, baseEvolution: 0, style: 'amable', globName: 'Sprout Glob' },
+].map((bot) => ({ ...bot, globName: bot.globName ?? `Glob de ${bot.name}` }));
 
-// Bombot no pasea por el barrio como los demás: compite en el Campeonato y solo aparece en los
-// paseos si tu Glob destaca en algo o si ya has llegado a algún Campeonato.
-// Puede llevar un Glob Verde, Azul o Negro: se elige cada vez que aparece.
-const BOMBOT_SPECIES = ['green', 'blue', 'black'];
-export const BOMBOT = { id: 'bombot', name: 'Bombot', gender: 'm', speciesId: 'green', speciesOptions: BOMBOT_SPECIES, baseEvolution: 3, style: 'bombot', globName: 'Glob de Bombot', isBombot: true };
+// Bombot tiene tres Globs propios y se presenta con uno de ellos cada vez.
+const BOMBOT_SPECIES = ['electric', 'orange', 'garnet'];
+export const BOMBOT = {
+  id: 'bombot', name: 'Bombot', gender: 'm', speciesId: 'electric', speciesOptions: BOMBOT_SPECIES,
+  fixedEvolution: 0, baseEvolution: 0, style: 'bombot', globName: 'Electric Glob',
+  globNames: { electric: 'Electric Glob', orange: 'Worker Glob', garnet: 'Obsidian Glob' }, isBombot: true,
+};
+export const CARETAKERS = [...BOTS, BOMBOT];
 
 export function getCaretakerTitle(bot) {
   return bot.gender === 'f' ? 'Cuidadora' : 'Cuidador';
@@ -275,13 +280,13 @@ export function getBotGlob(bot, state, forcedEvolution = null) {
   // Índice de la última forma de cada familia (blue, white, gray y pink tienen tres formas).
   const maxForm = { green: 3, red: 2, yellow: 2, black: 3, orange: 3, marine: 3 }[speciesId] ?? 2;
   const growth = Math.floor((state?.progression?.globalXp ?? 0) / 350);
-  const evolution = Math.max(0, Math.min(maxForm, forcedEvolution ?? bot.baseEvolution + growth));
+  const evolution = Math.max(0, Math.min(maxForm, bot.fixedEvolution ?? forcedEvolution ?? bot.baseEvolution + growth));
   const level = Math.min(20, 4 + evolution * 4 + Math.floor(growth * 1.5));
   // Los bots siempre mantienen a sus Globs bien cuidados.
   return {
     id: `bot-${bot.id}`,
     speciesId,
-    name: bot.globName,
+    name: bot.globNames?.[speciesId] ?? bot.globName,
     evolution,
     level,
     needs: { food: 94, water: 95, clean: 96, fun: 92, friendship: 96 },

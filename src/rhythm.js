@@ -1,3 +1,4 @@
+import balloonGrounded from './assets/rhythm/balloon-grounded.svg';
 import { buildRhythmNotes, capJudgement, TRICKS, getTrickLevel, getTrickMastery } from './tricks.js';
 import { ASSETS, ITEM_CATALOG } from './game-data.js';
 import { SOUNDTRACK, SOUNDTRACK_GROUP, TRACK_UNLOCKS, getTrackDuration, isTrackUnlocked } from './soundtrack-data.js';
@@ -283,6 +284,9 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       if (track.kind === 'custom' && track.source.startsWith('blob:')) URL.revokeObjectURL(track.source);
     });
 
+    const rhythmGlob = glob.speciesId === 'white' && (glob.evolution ?? 0) === 0
+      ? { ...glob, artOverride: balloonGrounded }
+      : glob;
     // Notas: normales, dobles (dos saltos), largas (mantener) y falsas (no saltar).
     let beats = buildRhythmNotes(player.beatTimes, track.bpm, track.name ?? track.source);
     const beatLength = 60 / track.bpm;
@@ -440,7 +444,7 @@ function playRhythm(ui, { glob, rope, track, windowBonus }) {
       const airSquash = anchored ? 1 + arc * 0.28 : 1.05;
       const spinProgress = (now - spinStart) / 0.4;
       const rotate = spinProgress >= 0 && spinProgress <= 1 ? spinProgress * Math.PI * 2 : 0;
-      drawGlobSprite(c, glob, cx, groundY + 6 - lift, 118, { squash: holding ? (anchored ? 0.55 : 0.68) : inAir ? airSquash : 1, rotate });
+      drawGlobSprite(c, rhythmGlob, cx, groundY + 6 - lift, 118, { squash: holding ? (anchored ? 0.55 : 0.68) : inAir ? airSquash : 1, rotate });
       if (anchored) {
         // Cuerda de anclaje del globo al suelo.
         c.strokeStyle = 'rgba(255,255,255,.75)';

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
+  <!-- Variante dibujada a mano para Cuerda Rítmica: Balloon Glob sin globos ni cinturón. -->
+  <g transform="translate(-135 -170) scale(1.25)">
+  <path d="M187 891C169 820 205 748 283 703C274 662 278 613 305 578C346 525 416 510 474 536C526 511 591 528 631 574C682 632 745 710 845 718C923 724 958 780 944 845C926 929 836 968 714 972L315 990C245 993 202 955 187 891Z" fill="#B7EAFA" stroke="#050505" stroke-width="28" stroke-linejoin="round"/>
+  <path d="M288 705C322 671 368 659 409 671C443 681 464 706 452 733C442 756 399 758 362 751C323 744 278 735 288 705Z" fill="#FFF"/>
+  <path d="M556 585C592 570 635 580 654 610C675 643 649 682 612 691C572 701 521 672 519 636C518 614 532 595 556 585Z" fill="#FFF"/>
+  <path d="M692 741C739 708 808 713 845 752C872 781 855 816 816 829C776 842 725 832 683 850C642 868 589 873 570 842C547 804 599 772 642 769C661 767 677 752 692 741Z" fill="#FFF"/>
+  <path d="M231 891C268 855 319 845 357 867C390 887 381 923 347 945C310 969 250 961 225 930C216 919 218 904 231 891Z" fill="#FFF"/>
+  <rect x="319" y="639" width="92" height="104" rx="24" fill="#050505" transform="rotate(-8 319 639)"/>
+  <rect x="430" y="690" width="101" height="112" rx="24" fill="#050505" transform="rotate(-7 430 690)"/>
+  <path d="M282 851C341 833 405 823 469 815" fill="none" stroke="#050505" stroke-width="34" stroke-linecap="round"/>
+  </g>
+</svg>

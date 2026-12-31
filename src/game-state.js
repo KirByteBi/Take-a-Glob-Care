@@ -71,18 +71,19 @@ export function getNeglectDays(glob, now = Date.now()) {
   return Math.max(0, (now - (glob.lastCaredAt ?? now)) / DAY_MS);
 }
 
-// Un Glob agotado (sin nada de sueño) aguanta una cuarta parte menos de días sin cuidados.
+// Un Glob agotado aguanta algo menos sin cuidados, pero el sueño nunca es la causa principal.
 export function getNeglectLimit(glob) {
   const base = getSpecies(glob.speciesId).neglectDays ?? 18;
-  return (glob.rest ?? 100) <= 0 ? base * 0.75 : base;
+  return (glob.rest ?? 100) <= 0 ? base * 0.9 : base;
 }
 
 // ——— Sueño ———
 // rest: 100 = descansado, 0 = agotado. Baja con el tiempo y con las actividades, y sube durmiendo.
 export const REST_DECAY_PER_HOUR = 3;
-export const REST_GAIN_PER_HOUR = 90;
-export const TOO_TIRED_REST = 10;
-export const REST_COSTS = { contest: 10, rhythm: 5, walk: 7 };
+// Desde 0 necesita cinco horas como máximo para descansar por completo.
+export const REST_GAIN_PER_HOUR = 20;
+export const TOO_TIRED_REST = 5;
+export const REST_COSTS = { contest: 8, rhythm: 4, walk: 6 };
 
 // Los Instantánea Stuneadora se cansan antes; los Granate casi nunca.
 export function getRestCostFactor(glob) {
@@ -107,16 +108,34 @@ export function wakeGlob(glob) {
   return true;
 }
 
-export function spendRest(glob, amount) {
+export function isRestProtected(glob, now = Date.now()) {
+  return Number(glob?.restProtectedUntil ?? 0) > now;
+}
+
+export function protectRest(glob, hours, now = Date.now()) {
+  const until = now + Math.max(0, hours) * 3_600_000;
+  glob.restProtectedUntil = Math.max(Number(glob.restProtectedUntil ?? 0), until);
+  return glob.restProtectedUntil;
+}
+
+export function restoreRest(glob, amount) {
+  const before = glob.rest ?? 100;
+  glob.rest = clamp(before + Math.max(0, amount));
+  if (glob.rest >= 100) glob.sleepingSince = null;
+  return glob.rest - before;
+}
+
+export function spendRest(glob, amount, now = Date.now()) {
+  if (isRestProtected(glob, now)) return 0;
   const before = glob.rest ?? 100;
   glob.rest = clamp(before - amount);
   return before - glob.rest;
 }
 
-// Multiplicador de rendimiento: descansado (60 o más) rinde al 100 %; agotado, al 60 %.
+// Multiplicador suave: descansado (60 o más) rinde entero; agotado, al 75 %.
 export function getRestFactor(glob) {
   const rest = glob?.rest ?? 100;
-  return rest >= 60 ? 1 : 0.6 + 0.4 * (rest / 60);
+  return rest >= 60 ? 1 : 0.75 + 0.25 * (rest / 60);
 }
 
 // Motivo por el que no quiere hacer una actividad ahora mismo (null si puede).
@@ -127,9 +146,10 @@ export function getActivityBlock(glob) {
   return null;
 }
 
-export function getRestStatus(glob) {
+export function getRestStatus(glob, now = Date.now()) {
   const rest = Math.round(glob?.rest ?? 100);
   if (isAsleep(glob)) return 'Durmiendo';
+  if (isRestProtected(glob, now)) return 'Con energía (café)';
   if (rest >= 60) return 'Descansado';
   if (rest >= 30) return 'Con sueño';
   if (rest >= TOO_TIRED_REST) return 'Muy cansado';
@@ -318,6 +338,7 @@ export function ensureGlobDefaults(glob) {
   glob.tricks = { spin: 0, crouch: 0, dodge: 0, ...(glob.tricks ?? {}) };
   if (typeof glob.rest !== 'number') glob.rest = 100;
   if (typeof glob.sleepingSince !== 'number') glob.sleepingSince = null;
+  if (typeof glob.restProtectedUntil !== 'number') glob.restProtectedUntil = 0;
   // Progreso propio en las competiciones: cada Glob empieza desde Novato.
   glob.contests = {
     completed: Array.isArray(glob.contests?.completed) ? glob.contests.completed : [],
@@ -354,6 +375,7 @@ export function createInitialState() {
     memorial: [],
     purchasableEvolutions: [],
     inventory: {},
+    seenCaretakerIds: [],
     progression: {
       globalXp: 0,
       completedContests: [],
@@ -381,6 +403,7 @@ function normalizeState(candidate) {
     stats: { ...fallback.stats, ...candidate.stats },
     purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
     inventory: candidate.inventory && typeof candidate.inventory === 'object' ? candidate.inventory : {},
+    seenCaretakerIds: [...new Set((Array.isArray(candidate.seenCaretakerIds) ? candidate.seenCaretakerIds : []).filter((id) => typeof id === 'string'))],
     progression: {
       ...fallback.progression,
       ...(candidate.progression ?? {}),
@@ -437,6 +460,11 @@ export function loadState() {
     console.warn('No se pudo cargar la partida guardada.', error);
     return createInitialState();
   }
+}
+
+export function importState(candidate) {
+  // No se persiste todavía: el arranque debe aplicar primero el tiempo que pasó desde lastUpdatedAt.
+  return moveOverflowToResidence(normalizeState(candidate));
 }
 
 export function meetsUnlock(state, requirement) {
@@ -496,9 +524,22 @@ export function completeContest(state, glob, category, difficulty, score, reward
   return { passed, firstWin, firstGlobWin, previousBest, bestScore: state.progression.contestScores[key], globBest: glob.contests.best[key] };
 }
 
+export function hasSeenCaretaker(state, id) {
+  return (state?.seenCaretakerIds ?? []).includes(id);
+}
+
+export function markCaretakerSeen(state, id) {
+  if (!id || hasSeenCaretaker(state, id)) return false;
+  state.seenCaretakerIds.push(id);
+  return true;
+}
+
 export function saveState(state) {
   state.lastUpdatedAt = Date.now();
   localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tagc:state-saved', { detail: state }));
+  }
 }
 
 export function applyTimeDecay(state, now = Date.now()) {
@@ -525,7 +566,13 @@ export function applyTimeDecay(state, now = Date.now()) {
       glob.rest = clamp((glob.rest ?? 100) + REST_GAIN_PER_HOUR * elapsedHours);
       if (glob.rest >= 100) glob.sleepingSince = null;
     } else {
-      glob.rest = clamp((glob.rest ?? 100) - REST_DECAY_PER_HOUR * elapsedHours);
+      // El café protege solo la parte del intervalo que cae antes de su caducidad.
+      const intervalStart = now - elapsedHours * 3_600_000;
+      const protectedUntil = Number(glob.restProtectedUntil ?? 0);
+      const protectedMs = Math.max(0, Math.min(now, protectedUntil) - intervalStart);
+      const protectedHours = Math.min(elapsedHours, protectedMs / 3_600_000);
+      glob.rest = clamp((glob.rest ?? 100) - REST_DECAY_PER_HOUR * Math.max(0, elapsedHours - protectedHours));
+      if (protectedUntil <= now) glob.restProtectedUntil = 0;
     }
 
     const careAverage = (glob.needs.food + glob.needs.water + glob.needs.clean + glob.needs.fun) / 4;

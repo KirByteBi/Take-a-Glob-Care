@@ -1,4 +1,4 @@
-const PALETTE = ['#45bf7f', '#61b8e8', '#f18db3', '#f4cf4f', '#1f2128'];
+const PALETTE = ['#2fc67c', '#4fb7ed', '#ff7fab', '#ffd447', '#272a32'];
 
 export const PRODUCT_CATEGORIES = [
   { id: 'food', label: 'Comida', icon: '●' },
@@ -24,6 +24,16 @@ const PRODUCT_NAMES = {
     ['energy-drink', 'Bebida energética'], ['duck-lemonade', 'Limonada Ducky'], ['cloud-water', 'Agua de nube'],
     ['star-shake', 'Batido estelar'], ['park-punch', 'Ponche del parque'], ['champion-juice', 'Zumo campeón'],
     ['rainbow-smoothie', 'Batido arcoíris'], ['glob-tonic', 'Tónico Glob'], ['legend-elixir', 'Elixir de leyenda'],
+    ['glob-coffee', 'Café Glob', {
+      description: 'Mantiene el sueño durante 3 horas. Da energía, pero no recupera el descanso ya perdido.',
+      cost: 8, currency: 'pycoins', unlock: { type: 'starter' }, tier: 2, xpGrant: 0, changes: { water: 5 }, restProtectionHours: 3,
+      reaction: 'se queda bien despierto durante unas horas',
+    }],
+    ['warm-milk', 'Leche templada', {
+      description: 'Recupera 35 puntos de sueño y ayuda al Glob a relajarse.',
+      cost: 7, currency: 'pycoins', unlock: { type: 'starter' }, tier: 2, xpGrant: 0, changes: { water: 10, friendship: 0.4 }, restBoost: 35,
+      reaction: 'se relaja y recupera sueño',
+    }],
   ],
   clean: [
     ['bubble-shampoo', 'Champú de burbujas'], ['soft-sponge', 'Esponja suave'], ['care-brush', 'Cepillo de cuidado'],
@@ -65,11 +75,13 @@ const PRODUCT_NAMES = {
 
 // El color del dibujo sale del nombre: un «Frisbee azul» tiene que ser azul.
 const NAME_COLORS = [
+  [/café/i, '#8b5a2b'],
+  [/leche/i, '#f3e6c8'],
   [/arcoíris/i, 'rainbow'],
-  [/verde/i, '#45bf7f'],
-  [/azul|celeste|nube/i, '#61b8e8'],
-  [/rosa/i, '#f18db3'],
-  [/amarill|solar|ducky|dorad/i, '#f4cf4f'],
+  [/verde/i, '#2fc67c'],
+  [/azul|celeste|nube/i, '#4fb7ed'],
+  [/rosa/i, '#ff7fab'],
+  [/amarill|solar|ducky|dorad/i, '#ffd447'],
   [/nocturn/i, '#2b2d52'],
   [/roj|campeón/i, '#ff6575'],
   [/estelar|leyenda/i, '#f4cf4f'],
@@ -133,7 +145,7 @@ function productDescription(category, index) {
 }
 
 function makeProduct(category, entry, index, artOverrides) {
-  const [id, name] = entry;
+  const [id, name, overrides = {}] = entry;
   const isCare = ['food', 'drink', 'clean'].includes(category);
   const isCleaningTool = category === 'clean' && /(sponge|brush|towel|comb|kit)/.test(id);
   const ownership = isCare && !isCleaningTool ? 'consumable' : 'durable';
@@ -151,7 +163,7 @@ function makeProduct(category, entry, index, artOverrides) {
   const cost = currency === 'globets' ? 3 + (index - 9) * 2 : priceBase + index * (isCare ? 2 : 6);
   const xpGrant = isCare && index >= 9 ? 5 + (index - 9) * 3 : 0;
 
-  return {
+  const product = {
     id, category, name,
     description: productDescription(category, index),
     art: artOverrides[id] ?? svgArt(category, index, name),
@@ -168,6 +180,12 @@ function makeProduct(category, entry, index, artOverrides) {
     reaction: activity ? `ha completado el entrenamiento con ${name.toLowerCase()}` : `disfruta de ${name.toLowerCase()}`,
     unlock: unlockFor(category, index),
     tier: index + 1,
+  };
+  return {
+    ...product,
+    ...overrides,
+    changes: { ...product.changes, ...(overrides.changes ?? {}) },
+    interaction: { ...product.interaction, ...(overrides.interaction ?? {}) },
   };
 }
 

@@ -63,6 +63,8 @@ import greenBall from './assets/items/green-ball.svg';
 import starBall from './assets/items/star-ball.svg';
 import skyFrisbee from './assets/items/sky-frisbee.svg';
 import jumpRope from './assets/items/jump-rope.svg';
+import globCoffee from './assets/items/glob-coffee.svg';
+import warmMilk from './assets/items/warm-milk.svg';
 import { PRODUCT_CATEGORIES, createProductCatalog } from './product-catalog.js';
 import { createWorldItems } from './world-data.js';
 
@@ -249,7 +251,7 @@ export const ADOPTION_UNLOCKS = {
   // Pendientes de confirmar: el documento no dice cómo se consiguen.
   marine: { type: 'contest', contest: 'aquatic', level: 'veterano', provisional: true },
   electric: { type: 'contest', contest: 'ball', level: 'veterano', provisional: true },
-  garnet: { type: 'contest', contest: 'battle', level: 'maestro', provisional: true },
+  garnet: { type: 'contest', contest: 'battle', level: 'veterano' },
 };
 
 export const SPECIES = [
@@ -452,11 +454,11 @@ export const SPECIES = [
 ];
 
 export const NEEDS = [
-  { id: 'food', label: 'Comida', icon: '🍎', color: '#f4cf4f' },
-  { id: 'water', label: 'Agua', icon: '💧', color: '#61b8e8' },
-  { id: 'clean', label: 'Limpieza', icon: '✨', color: '#45bf7f' },
-  { id: 'fun', label: 'Diversión', icon: '⚽', color: '#1f2128' },
-  { id: 'friendship', label: 'Amistad', icon: '♥', color: '#f18db3' },
+  { id: 'food', label: 'Comida', icon: '🍎', color: '#ffd447' },
+  { id: 'water', label: 'Agua', icon: '💧', color: '#4fb7ed' },
+  { id: 'clean', label: 'Limpieza', icon: '✨', color: '#2fc67c' },
+  { id: 'fun', label: 'Diversión', icon: '⚽', color: '#272a32' },
+  { id: 'friendship', label: 'Amistad', icon: '♥', color: '#ff7fab' },
 ];
 
 export const ITEM_CATEGORIES = PRODUCT_CATEGORIES;
@@ -478,6 +480,8 @@ export const ITEM_CATALOG = [...createProductCatalog({
   'star-ball': starBall,
   'sky-frisbee': skyFrisbee,
   'jump-rope': jumpRope,
+  'glob-coffee': globCoffee,
+  'warm-milk': warmMilk,
 }), ...createWorldItems()];
 
 export function isConsumableItem(item) {
