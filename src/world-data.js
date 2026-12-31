@@ -51,10 +51,21 @@ export function getLevelIndex(levelId) {
   return Math.max(0, COMPETITION_LEVELS.findIndex((level) => level.id === levelId));
 }
 
-export function isLevelOpen(state, competitionId, levelIndex) {
+// Con glob: el nivel se abre según el progreso de ese Glob (cada uno empieza desde Novato).
+// Sin glob: según el progreso de la cuenta.
+export function isLevelOpen(state, competitionId, levelIndex, glob = null) {
   if (levelIndex <= 0) return true;
   const previous = COMPETITION_LEVELS[levelIndex - 1];
-  return state.progression.completedContests.includes(`${competitionId}:${previous.id}`);
+  const key = `${competitionId}:${previous.id}`;
+  if (glob) return (glob.contests?.completed ?? []).includes(key);
+  return state.progression.completedContests.includes(key);
+}
+
+// Nivel más alto ganado por un Glob (−1 si ninguno) y cuántas pruebas ha ganado.
+export function getGlobContestRank(glob) {
+  const completed = (glob?.contests?.completed ?? []).filter((key) => COMPETITIONS.some((competition) => competition.id === key.split(':')[0]));
+  const highest = completed.reduce((best, key) => Math.max(best, COMPETITION_LEVELS.findIndex((level) => level.id === key.split(':')[1])), -1);
+  return { highest, highestLabel: highest >= 0 ? COMPETITION_LEVELS[highest].label : 'Sin victorias', wins: completed.length };
 }
 
 export function describeContestRequirement(requirement) {
@@ -148,7 +159,10 @@ export function getPerformance(glob, activity) {
   const care = ['food', 'water', 'clean', 'fun'].reduce((sum, key) => sum + (glob.needs?.[key] ?? 0), 0) / 400;
   const evolution = Math.min(1, (glob.evolution ?? 0) / 3);
   const familyBonus = FAMILY_ACTIVITY_BONUS[glob.speciesId]?.[ACTIVITY_FAMILY[activity] ?? activity] ?? 0;
-  return Math.max(0.05, Math.min(1, 0.04 + trained * 0.62 + xpPart * 0.08 + friendship * 0.1 + care * 0.08 + evolution * 0.08 + familyBonus));
+  // Sueño: descansado (60 o más) rinde entero; agotado, al 60 % (misma fórmula que getRestFactor).
+  const rest = glob.rest ?? 100;
+  const restFactor = rest >= 60 ? 1 : 0.6 + 0.4 * (rest / 60);
+  return Math.max(0.05, Math.min(1, (0.04 + trained * 0.62 + xpPart * 0.08 + friendship * 0.1 + care * 0.08 + evolution * 0.08 + familyBonus) * restFactor));
 }
 
 // Entrenamiento recomendado (media de las cualidades que pesan) para cada nivel de competición.

@@ -1397,3 +1397,23 @@ body.has-game-overlay { overflow: hidden; }
 .note-dot.is-hold { background: #6cc6ff; }
 .note-dot.is-fake { background: #ff5a5a; }
 [data-jump] { touch-action: none; user-select: none; }
+
+/* Ranking de Globs en la ficha */
+.glob-ranking { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.glob-ranking li { display: grid; grid-template-columns: 26px 44px 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.glob-ranking li.is-active { border-color: var(--green); }
+.glob-ranking img { width: 44px; height: 44px; object-fit: contain; }
+.glob-ranking small { display: block; color: var(--muted); font-size: 0.72rem; }
+.ranking-position { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #ece8de; font-weight: 800; font-size: 0.8rem; }
+.glob-ranking li:first-child .ranking-position { color: var(--ink); background: var(--yellow); }
+.ranking-score { text-align: right; }
+
+/* Sueño */
+.sleep-button { width: 100%; margin-top: 16px; }
+.glob-stage.is-asleep .glob-main { filter: saturate(0.75) brightness(0.9) !important; }
+.sleep-zzz { position: absolute; z-index: 8; top: 18%; right: 22%; display: flex; gap: 4px; color: #5b3e8c; font-family: 'Fredoka', sans-serif; font-weight: 800; pointer-events: none; }
+.sleep-zzz i { font-style: normal; animation: sleep-float 2.4s ease-in-out infinite; opacity: 0; }
+.sleep-zzz i:nth-child(1) { font-size: 1.1rem; }
+.sleep-zzz i:nth-child(2) { font-size: 1.5rem; animation-delay: 0.6s; }
+.sleep-zzz i:nth-child(3) { font-size: 2rem; animation-delay: 1.2s; }
+@keyframes sleep-float { 0% { opacity: 0; transform: translateY(10px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }

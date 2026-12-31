@@ -1143,10 +1143,11 @@ export async function startCompetition(env, competitionId, levelIndex) {
     else if (summary.coins) rewardLines.push(`<li>Premio de la jornada: +${summary.coins} PyCoins.</li>`);
     if (summary.learnedXp) rewardLines.push(`<li>${escapeHtml(glob.name)} gana +${summary.learnedXp} XP.</li>`);
     summary.unlocked.forEach((item) => rewardLines.push(`<li>Producto desbloqueado: <strong>${escapeHtml(item.name)}</strong></li>`));
-    if (outcome.won && levelIndex < COMPETITION_LEVELS.length - 1 && summary.firstWin) rewardLines.push(`<li>Nuevo nivel disponible: ${COMPETITION_LEVELS[levelIndex + 1].label}.</li>`);
+    if (summary.firstGlobWin && !summary.firstWin) rewardLines.push(`<li>Primera victoria de ${escapeHtml(glob.name)} en este nivel. Tu cuenta ya cobró este premio con otro Glob.</li>`);
+    if (outcome.won && levelIndex < COMPETITION_LEVELS.length - 1 && summary.firstGlobWin) rewardLines.push(`<li>Nuevo nivel disponible para ${escapeHtml(glob.name)}: ${COMPETITION_LEVELS[levelIndex + 1].label}.</li>`);
 
     const choice = await showScreen(ui, `
-      <div class="result-banner ${outcome.won ? 'is-win' : 'is-loss'}"><span>${outcome.won ? '★' : '·'}</span><div><h3>${outcome.won ? '¡Victoria!' : 'Esta vez no ha podido ser'}</h3><small>Mejor marca personal: ${summary.bestScore}${summary.bestScore > summary.previousBest ? ' (¡nuevo récord!)' : ''}</small></div></div>
+      <div class="result-banner ${outcome.won ? 'is-win' : 'is-loss'}"><span>${outcome.won ? '★' : '·'}</span><div><h3>${outcome.won ? '¡Victoria!' : 'Esta vez no ha podido ser'}</h3><small>Mejor marca de ${escapeHtml(glob.name)}: ${summary.globBest ?? summary.bestScore}${summary.bestScore > summary.previousBest ? ' (¡nuevo récord de la cuenta!)' : ''}</small></div></div>
       ${detailsHtml}
       ${bombotSays(bombotVerdict(glob, outcome.won, summary.firstWin ? '' : ''))}
       ${rewardLines.length ? `<ul class="reward-list">${rewardLines.join('')}</ul>` : ''}`,

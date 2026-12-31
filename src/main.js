@@ -54,6 +54,14 @@ import {
   trainGlob,
   isSpeciesUnlocked,
   describeSpeciesUnlock,
+  isAsleep,
+  startSleep,
+  wakeGlob,
+  spendRest,
+  getActivityBlock,
+  getRestStatus,
+  getRestCostFactor,
+  REST_COSTS,
 } from './game-state.js';
 import {
   ACCESSORIES,
@@ -69,6 +77,7 @@ import {
   getBotGlob,
   getEquippedMoves,
   isLevelOpen,
+  getGlobContestRank,
   isMoveUnlocked,
   TRAINING_STATS,
 } from './world-data.js';
@@ -175,6 +184,10 @@ const env = {
   toast: (message, icon) => showToast(message, icon),
   bombot: (message) => showBombot(message),
   onClosed: () => render(),
+  // Sueño gastado en un paseo.
+  spendWalkRest(glob) {
+    spendRest(glob, REST_COSTS.walk * getRestCostFactor(glob));
+  },
   // Entrenamiento ganado durante una competición (por ejemplo, al atrapar el frisbee).
   trainGlob(glob, gains) {
     const applied = {};
@@ -211,6 +224,8 @@ const env = {
     changeNeeds(glob, { fun: won ? 10 : 4, friendship: won ? 1.5 : 0.6, food: -4, water: -6 });
     // Los piratas se fuerzan de más para ganar: luego hay que darles mucha más comida y bebida.
     if (getSpecies(glob.speciesId).cheater) changeNeeds(glob, { food: -8, water: -10 });
+    // Los eléctricos se cansan antes; los granates casi nunca.
+    spendRest(glob, REST_COSTS.contest * getRestCostFactor(glob));
     state.stats.totalCareActions += 1;
     const unlocked = ITEM_CATALOG.filter((item) => !unlockedBefore.has(item.id) && meetsUnlock(state, item.unlock));
     saveState(state);
@@ -223,10 +238,19 @@ const env = {
     state.currencies.pycoins += coins;
     changeNeeds(glob, { fun: 8 + accuracy * 0.12, friendship: 0.6 + accuracy * 0.015, food: -2, water: -3 });
     state.stats.ropeSessions = (state.stats.ropeSessions ?? 0) + 1;
+    spendRest(glob, REST_COSTS.rhythm * getRestCostFactor(glob));
     saveState(state);
     return { coins, learnedXp };
   },
 };
+
+// Si el Glob duerme o está agotado, Bombot lo avisa y la actividad no empieza.
+function blockedByRest() {
+  applyTimeDecay(state);
+  const message = getActivityBlock(getActiveGlob(state));
+  if (message) showBombot(message);
+  return Boolean(message);
+}
 
 function render() {
   applyTimeDecay(state);
@@ -367,7 +391,9 @@ function renderHome(glob) {
         </div>
         <div class="needs-list">
           ${NEEDS.map((need) => renderNeed(glob, need)).join('')}
+          ${renderRestRow(glob)}
         </div>
+        <button class="${isAsleep(glob) ? 'secondary-button' : 'primary-button'} sleep-button" data-action="${isAsleep(glob) ? 'wake-glob' : 'sleep-glob'}">${isAsleep(glob) ? '☀ Despertar' : '☾ Echar a dormir'}</button>
         <p class="care-note"><strong>${escapeHtml(glob.name)}</strong> ${reaction}.</p>
       </aside>
 
@@ -383,7 +409,7 @@ function renderHome(glob) {
         </div>
         <div
           id="glob-interaction"
-          class="glob-stage mood-${mood.id}"
+          class="glob-stage mood-${mood.id} ${isAsleep(glob) ? 'is-asleep' : ''}"
           data-action="pet-quick"
           role="button"
           tabindex="0"
@@ -391,6 +417,7 @@ function renderHome(glob) {
           style="--glob-color: ${species.color}"
         >
           <span class="glob-shadow"></span>
+          ${isAsleep(glob) ? '<span class="sleep-zzz" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></span>' : ''}
           <div class="glob-body">
             ${accessoryLayers.back}
             <img class="glob-main" src="${art}" alt="${species.name}, ${escapeHtml(glob.name)}" style="filter:${species.artFilter || 'none'}" draggable="false" />
@@ -448,10 +475,11 @@ function renderCompetitionCard(competition, glob) {
         ${swimLocked ? `<p class="competition-lock">Necesita ${competition.requiresSwim} de natación. ${escapeHtml(glob.name)} tiene ${Math.round(glob.skills?.swim ?? 0)}.</p>` : ''}
         <div class="level-chips">
           ${COMPETITION_LEVELS.map((level, index) => {
-            const open = isLevelOpen(state, competition.id, index) && !swimLocked;
+            // Cada Glob tiene su propio progreso: empieza en Novato aunque la cuenta ya haya ganado más.
+            const open = isLevelOpen(state, competition.id, index, glob) && !swimLocked;
             const key = `${competition.id}:${level.id}`;
-            const won = state.progression.completedContests.includes(key);
-            const best = state.progression.contestScores[key];
+            const won = (glob.contests?.completed ?? []).includes(key);
+            const best = glob.contests?.best?.[key];
             return `<button type="button" class="level-chip ${won ? 'is-won' : ''}" data-start-competition="${competition.id}" data-level-index="${index}" ${open ? '' : 'disabled'}><strong>${level.label}${won ? ' ✓' : ''}</strong><small>${best ? `Récord ${best}` : open ? 'Disponible' : 'Bloqueado'}</small></button>`;
           }).join('')}
         </div>
@@ -464,7 +492,7 @@ function renderActivities(glob) {
   return `
     <section class="page-stack activities-page">
       <div class="page-hero contests-hero">
-        <div><span class="eyebrow">Actividades</span><h1>Compite, juega y explora.</h1><p>${escapeHtml(glob.name)} (${species.name}) puede entrenar en cinco niveles de competición: Novato, Aprendiz, Veterano, Maestro y Campeonato. Ganar desbloquea productos y premios.</p></div>
+        <div><span class="eyebrow">Actividades</span><h1>Compite, juega y explora.</h1><p>${escapeHtml(glob.name)} (${species.name}) puede entrenar en cinco niveles de competición: Novato, Aprendiz, Veterano, Maestro y Campeonato. Ganar desbloquea productos y premios.</p><p>Cada Glob lleva su propio progreso y empieza desde Novato. Los premios que ya ha conseguido tu cuenta no se pierden.</p></div>
         <div class="hero-bombot"><img src="${ASSETS.bombot}" alt="Bombot" /></div>
       </div>
       <div class="section-heading"><div><span class="eyebrow">Competiciones</span><h2>Pon a prueba vuestro entrenamiento</h2></div></div>
@@ -502,6 +530,22 @@ function renderNeed(glob, need) {
       <strong>${value}</strong>
     </div>
   `;
+}
+
+// Sueño: no es una necesidad principal, pero afecta al rendimiento y a las ganas de hacer cosas.
+function renderRestRow(glob) {
+  const value = rounded(glob.rest ?? 100);
+  return `
+    <div class="need-row rest-row" title="Dormir mejora el rendimiento. Agotado, rinde menos y aguanta menos días sin cuidados.">
+      <span class="need-icon" style="--need-color:#8a7ee0">☾</span>
+      <div class="need-content">
+        <div><span>Sueño</span><small>${getRestStatus(glob)}</small></div>
+        <div class="need-track" role="progressbar" aria-label="Sueño" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}">
+          <span style="width:${value}%;--need-color:#8a7ee0"></span>
+        </div>
+      </div>
+      <strong>${value}</strong>
+    </div>`;
 }
 
 function renderInventoryShelf(categoryId) {
@@ -909,6 +953,7 @@ function renderProfile(glob) {
             ` : ''}
           ` : '<div class="evolution-complete"><span>★</span><strong>Última forma alcanzada</strong></div>'}
         </article>
+        ${renderGlobRankingCard(glob)}
         ${renderMovesCard(glob)}
         ${renderAccessoriesCard(glob)}
         <article class="card detail-card stats-card">
@@ -919,6 +964,25 @@ function renderProfile(glob) {
       <button class="text-button danger-link" data-action="confirm-reset">Reiniciar partida guardada</button>
     </section>
   `;
+}
+
+// Qué Glob ha llegado más lejos en las competiciones: primero el nivel más alto ganado, luego el número de victorias.
+function renderGlobRankingCard(activeGlob) {
+  const ranking = getAllGlobs(state)
+    .map((candidate) => ({ glob: candidate, rank: getGlobContestRank(candidate) }))
+    .sort((a, b) => b.rank.highest - a.rank.highest || b.rank.wins - a.rank.wins);
+  return `
+    <article class="card detail-card ranking-card">
+      <span class="eyebrow">Competiciones</span><h2>Ranking de tus Globs</h2>
+      <p>Cada Glob compite con su propio progreso. Aquí ves quién ha llegado más lejos.</p>
+      <ol class="glob-ranking">${ranking.map(({ glob: candidate, rank }, index) => `
+        <li class="${candidate.id === activeGlob.id ? 'is-active' : ''}">
+          <span class="ranking-position">${index + 1}</span>
+          <img src="${getGlobArt(candidate)}" alt="" />
+          <div><strong>${escapeHtml(candidate.name)}</strong><small>${escapeHtml(getSpecies(candidate.speciesId).name)}</small></div>
+          <div class="ranking-score"><strong>${escapeHtml(rank.highestLabel)}</strong><small>${rank.wins} ${rank.wins === 1 ? 'victoria' : 'victorias'}</small></div>
+        </li>`).join('')}</ol>
+    </article>`;
 }
 
 function renderMovesCard(glob) {
@@ -1847,6 +1911,7 @@ app.addEventListener('click', (event) => {
 
   const competitionButton = event.target.closest('[data-start-competition]');
   if (competitionButton) {
+    if (blockedByRest()) return;
     startCompetition(env, competitionButton.dataset.startCompetition, Number(competitionButton.dataset.levelIndex));
     return;
   }
@@ -2036,9 +2101,27 @@ app.addEventListener('click', (event) => {
     return;
   }
   if (action === 'go-home') navigate('home');
-  if (action === 'start-rhythm') startRhythm(env);
-  if (action === 'start-tricks') startTrickLesson(env);
-  if (action === 'start-walk') startWalk(env);
+  if (action === 'start-rhythm' && !blockedByRest()) startRhythm(env);
+  if (action === 'start-tricks' && !blockedByRest()) startTrickLesson(env);
+  if (action === 'start-walk' && !blockedByRest()) startWalk(env);
+  if (action === 'sleep-glob') {
+    const glob = getActiveGlob(state);
+    applyTimeDecay(state);
+    if (glob && (glob.rest ?? 100) >= 95) showToast(`${glob.name} no tiene sueño ahora mismo.`, '☀');
+    else if (glob && startSleep(glob)) {
+      saveState(state);
+      showToast(`${glob.name} se ha echado a dormir. Recupera el sueño aunque cierres el juego.`, '☾');
+      render();
+    }
+  }
+  if (action === 'wake-glob') {
+    const glob = getActiveGlob(state);
+    if (glob && wakeGlob(glob)) {
+      saveState(state);
+      showToast(`${glob.name} se ha despertado.`, '☀');
+      render();
+    }
+  }
   if (action === 'face-touch') reactToFace();
   if (action === 'pet-quick' && event.detail === 0) rewardPetting();
   if (action === 'evolve-glob') {

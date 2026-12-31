@@ -742,6 +742,7 @@ async function runWalk(env, ui, glob, map, route) {
     const staminaApplied = addStamina(glob, staminaGain);
     const learned = env.grantXp(glob, 'walk', 6 + length * 0.18, 4 + length * 0.05);
     state.stats.walks = (state.stats.walks ?? 0) + 1;
+    env.spendWalkRest?.(glob);
     env.save();
     if (ui.closed) return;
     ui.setLocked(false);

@@ -70,8 +70,69 @@ export function getNeglectDays(glob, now = Date.now()) {
   return Math.max(0, (now - (glob.lastCaredAt ?? now)) / DAY_MS);
 }
 
+// Un Glob agotado (sin nada de sueño) aguanta una cuarta parte menos de días sin cuidados.
 export function getNeglectLimit(glob) {
-  return getSpecies(glob.speciesId).neglectDays ?? 18;
+  const base = getSpecies(glob.speciesId).neglectDays ?? 18;
+  return (glob.rest ?? 100) <= 0 ? base * 0.75 : base;
+}
+
+// ——— Sueño ———
+// rest: 100 = descansado, 0 = agotado. Baja con el tiempo y con las actividades, y sube durmiendo.
+export const REST_DECAY_PER_HOUR = 3;
+export const REST_GAIN_PER_HOUR = 90;
+export const TOO_TIRED_REST = 10;
+export const REST_COSTS = { contest: 10, rhythm: 5, walk: 7 };
+
+// Los Instantánea Stuneadora se cansan antes; los Granate casi nunca.
+export function getRestCostFactor(glob) {
+  if (getSpecies(glob.speciesId).tiresFast) return 1.5;
+  if (glob.speciesId === 'garnet') return 0.4;
+  return 1;
+}
+
+export function isAsleep(glob) {
+  return typeof glob?.sleepingSince === 'number';
+}
+
+export function startSleep(glob, now = Date.now()) {
+  if (isAsleep(glob)) return false;
+  glob.sleepingSince = now;
+  return true;
+}
+
+export function wakeGlob(glob) {
+  if (!isAsleep(glob)) return false;
+  glob.sleepingSince = null;
+  return true;
+}
+
+export function spendRest(glob, amount) {
+  const before = glob.rest ?? 100;
+  glob.rest = clamp(before - amount);
+  return before - glob.rest;
+}
+
+// Multiplicador de rendimiento: descansado (60 o más) rinde al 100 %; agotado, al 60 %.
+export function getRestFactor(glob) {
+  const rest = glob?.rest ?? 100;
+  return rest >= 60 ? 1 : 0.6 + 0.4 * (rest / 60);
+}
+
+// Motivo por el que no quiere hacer una actividad ahora mismo (null si puede).
+export function getActivityBlock(glob) {
+  if (!glob) return null;
+  if (isAsleep(glob)) return `${glob.name} está durmiendo. Despiértalo antes de hacer actividades.`;
+  if ((glob.rest ?? 100) < TOO_TIRED_REST) return `${glob.name} tiene demasiado sueño y no quiere moverse. Déjalo dormir un rato.`;
+  return null;
+}
+
+export function getRestStatus(glob) {
+  const rest = Math.round(glob?.rest ?? 100);
+  if (isAsleep(glob)) return 'Durmiendo';
+  if (rest >= 60) return 'Descansado';
+  if (rest >= 30) return 'Con sueño';
+  if (rest >= TOO_TIRED_REST) return 'Muy cansado';
+  return 'Agotado';
 }
 
 // Revisa los Globs de casa (los de la residencia los cuida Bombot y no corren peligro).
@@ -254,6 +315,13 @@ export function ensureGlobDefaults(glob) {
   if (typeof glob.stamina !== 'number') glob.stamina = STARTING_STAMINA;
   glob.training = { catch: 0, speed: 0, focus: 0, endurance: 0, ...(glob.training ?? {}) };
   glob.tricks = { spin: 0, crouch: 0, dodge: 0, ...(glob.tricks ?? {}) };
+  if (typeof glob.rest !== 'number') glob.rest = 100;
+  if (typeof glob.sleepingSince !== 'number') glob.sleepingSince = null;
+  // Progreso propio en las competiciones: cada Glob empieza desde Novato.
+  glob.contests = {
+    completed: Array.isArray(glob.contests?.completed) ? glob.contests.completed : [],
+    best: glob.contests?.best && typeof glob.contests.best === 'object' ? glob.contests.best : {},
+  };
   glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0 };
   // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
   if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();
@@ -290,6 +358,7 @@ export function createInitialState() {
       completedContests: [],
       contestScores: {},
       unlockCredits: {},
+      perGlobContests: true,
     },
     daily: {
       date: '',
@@ -303,7 +372,7 @@ function normalizeState(candidate) {
   const fallback = createInitialState();
   if (!candidate || candidate.version !== 1) return fallback;
 
-  return {
+  return migrateGlobContests({
     ...fallback,
     ...candidate,
     currencies: { ...fallback.currencies, ...candidate.currencies },
@@ -315,6 +384,8 @@ function normalizeState(candidate) {
       ...(candidate.progression ?? {}),
       completedContests: Array.isArray(candidate.progression?.completedContests) ? candidate.progression.completedContests : [],
       unlockCredits: candidate.progression?.unlockCredits && typeof candidate.progression.unlockCredits === 'object' ? candidate.progression.unlockCredits : {},
+      // Solo las partidas que ya pasaron la migración la tienen marcada (no se hereda del valor por defecto).
+      perGlobContests: Boolean(candidate.progression?.perGlobContests),
     },
     daily: { ...fallback.daily, ...(candidate.daily ?? {}) },
     accessories: Array.isArray(candidate.accessories) ? candidate.accessories : [],
@@ -322,7 +393,26 @@ function normalizeState(candidate) {
     residence: Array.isArray(candidate.residence) ? candidate.residence.map(ensureGlobDefaults) : [],
     memorial: Array.isArray(candidate.memorial) ? candidate.memorial : [],
     lastUpdatedAt: Number(candidate.lastUpdatedAt) || Date.now(),
-  };
+  });
+}
+
+// Partidas de antes del progreso por Glob: cada victoria pasa al Glob que la consiguió.
+// Si no consta quién fue, se le da al Glob activo. Solo se hace una vez.
+function migrateGlobContests(state) {
+  if (state.progression.perGlobContests) return state;
+  state.progression.perGlobContests = true;
+  const all = [...state.globs, ...state.residence];
+  const fallbackGlob = all.find((glob) => glob.id === state.activeGlobId) ?? all[0];
+  state.progression.completedContests
+    .filter((key) => COMPETITION_IDS.includes(key.split(':')[0]))
+    .forEach((key) => {
+      const owner = all.find((glob) => glob.id === state.progression.unlockCredits[key]) ?? fallbackGlob;
+      if (!owner) return;
+      if (!owner.contests.completed.includes(key)) owner.contests.completed.push(key);
+      const score = Number(state.progression.contestScores[key] ?? 0);
+      if (score) owner.contests.best[key] = Math.max(Number(owner.contests.best[key] ?? 0), score);
+    });
+  return state;
 }
 
 // Partidas antiguas: si había más de 3 Globs en casa, los que sobran pasan a la residencia.
@@ -383,6 +473,12 @@ export function completeContest(state, glob, category, difficulty, score, reward
   state.progression.contestScores[key] = Math.max(previousBest, Math.round(score));
   const firstWin = passed && !state.progression.completedContests.includes(key);
 
+  // Progreso del propio Glob (abre sus siguientes niveles). Las recompensas de cuenta se dan una sola vez.
+  glob.contests = glob.contests ?? { completed: [], best: {} };
+  glob.contests.best[key] = Math.max(Number(glob.contests.best[key] ?? 0), Math.round(score));
+  const firstGlobWin = passed && !glob.contests.completed.includes(key);
+  if (firstGlobWin) glob.contests.completed.push(key);
+
   if (firstWin) {
     [category, ...relatedCategories].forEach((related) => {
       const relatedKey = `${related}:${difficulty}`;
@@ -394,7 +490,7 @@ export function completeContest(state, glob, category, difficulty, score, reward
   }
 
   saveState(state);
-  return { passed, firstWin, previousBest, bestScore: state.progression.contestScores[key] };
+  return { passed, firstWin, firstGlobWin, previousBest, bestScore: state.progression.contestScores[key], globBest: glob.contests.best[key] };
 }
 
 export function saveState(state) {
@@ -420,6 +516,14 @@ export function applyTimeDecay(state, now = Date.now()) {
     glob.needs.water = clamp(glob.needs.water - 5.5 * decay.water * evolutionEfficiency * elapsedHours);
     glob.needs.clean = clamp(glob.needs.clean - 2.6 * decay.clean * evolutionEfficiency * elapsedHours);
     glob.needs.fun = clamp(glob.needs.fun - 3.8 * decay.fun * evolutionEfficiency * elapsedHours);
+
+    // Sueño: dormido recupera descanso y se despierta solo al llenarse; despierto se va cansando.
+    if (isAsleep(glob)) {
+      glob.rest = clamp((glob.rest ?? 100) + REST_GAIN_PER_HOUR * elapsedHours);
+      if (glob.rest >= 100) glob.sleepingSince = null;
+    } else {
+      glob.rest = clamp((glob.rest ?? 100) - REST_DECAY_PER_HOUR * elapsedHours);
+    }
 
     const careAverage = (glob.needs.food + glob.needs.water + glob.needs.clean + glob.needs.fun) / 4;
     if (careAverage < 35) {
