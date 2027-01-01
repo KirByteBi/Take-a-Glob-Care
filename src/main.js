@@ -34,6 +34,8 @@ import {
   getEvolutionStatus,
   getMood,
   getStaminaCap,
+  getHomeLimit,
+  getResidenceLimit,
   keepCurrentForm,
   loadState,
   importState,
@@ -43,8 +45,6 @@ import {
   respondsToCue,
   saveState,
   setActiveGlob,
-  HOME_LIMIT,
-  RESIDENCE_LIMIT,
   getAllGlobs,
   getNewGlobDestination,
   storeInResidence,
@@ -411,6 +411,7 @@ async function connectAccountSession(session, { created = false } = {}) {
     ?? (previousOwner === userId || !previousOwner ? state : createInitialState());
 
   account.user = session.user;
+  state.accountTier = 'glob';
   account.username = getAccountUsername(session.user);
   account.offline = false;
   account.cloudWritable = false;
@@ -976,7 +977,7 @@ function renderShoppingHub() {
     { view: 'secondhand', className: 'secondhand', number: '02', title: 'Segunda mano', description: 'Vende los objetos que ya no necesites y recupera PyCoins.', status: 'Abierto' },
     { view: 'interior', className: 'interior', number: '03', title: 'Interiorismo', description: 'Muebles para colocar en la habitación, y paredes y suelos nuevos. Los estilos se pagan sobre todo en Globets.', status: 'Abierto' },
     { view: 'adoption', className: 'breeder', number: '04', title: 'Criadero', description: 'Conoce nuevos Globs y adopta evoluciones que hayas desbloqueado.', status: 'Abierto' },
-    { view: 'residence', className: 'residence', number: '05', title: 'Residencia de Bombot', description: `En casa caben ${HOME_LIMIT} Globs. Bombot cuida aquí de hasta ${RESIDENCE_LIMIT} más.`, status: `${state.residence.length} / ${RESIDENCE_LIMIT} plazas ocupadas` },
+    { view: 'residence', className: 'residence', number: '05', title: 'Residencia de Bombot', description: `En casa caben ${getHomeLimit(state)} Globs. Bombot cuida aquí de hasta ${getResidenceLimit(state)} más.`, status: `${state.residence.length} / ${getResidenceLimit(state)} plazas ocupadas` },
   ];
 
   return `
@@ -1260,7 +1261,7 @@ function renderAdoptionCenter() {
   `;
 }
 
-const FULL_FAMILY_MESSAGE = `Ya tienes ${HOME_LIMIT} Globs en casa y la residencia está llena (${RESIDENCE_LIMIT}). No queda sitio para otro Glob.`;
+const FULL_FAMILY_MESSAGE = `Ya tienes ${getHomeLimit(state)} Globs en casa y la residencia está llena (${getResidenceLimit(state)}). No queda sitio para otro Glob.`;
 
 function farewellMessage(result) {
   const species = getSpecies(result.glob.speciesId);
@@ -1284,15 +1285,15 @@ function applyPendingReplacement(cost, isSameGlob) {
 function announceNewGlob(result) {
   return result.destination === 'home'
     ? `${result.glob.name} ya forma parte de tu familia. Cuidadlo bien.`
-    : `En casa ya hay ${HOME_LIMIT} Globs, así que ${result.glob.name} se queda conmigo en la residencia. Ve a buscarlo cuando haya sitio.`;
+    : `En casa ya hay ${getHomeLimit(state)} Globs, así que ${result.glob.name} se queda conmigo en la residencia. Ve a buscarlo cuando haya sitio.`;
 }
 
 function renderResidenceGlob(glob, place) {
   const species = getSpecies(glob.speciesId);
   const isActive = place === 'home' && glob.id === state.activeGlobId;
   const moveButton = place === 'home'
-    ? `<button class="secondary-button" data-store-glob="${glob.id}" ${state.globs.length <= 1 || state.residence.length >= RESIDENCE_LIMIT ? 'disabled' : ''}>Dejar en la residencia</button>`
-    : `<button class="primary-button" data-take-glob="${glob.id}" ${state.globs.length >= HOME_LIMIT ? 'disabled' : ''}>Llevar a casa</button>`;
+    ? `<button class="secondary-button" data-store-glob="${glob.id}" ${state.globs.length <= 1 || state.residence.length >= getResidenceLimit(state) ? 'disabled' : ''}>Dejar en la residencia</button>`
+    : `<button class="primary-button" data-take-glob="${glob.id}" ${state.globs.length >= getHomeLimit(state) ? 'disabled' : ''}>Llevar a casa</button>`;
   // No se puede abandonar al único Glob que hay en casa.
   const canAbandon = !(place === 'home' && state.globs.length <= 1);
   const abandonButton = `<button class="text-button danger-link" data-action="abandon-start" data-glob-id="${glob.id}" ${canAbandon ? '' : 'disabled'}>Abandonar</button>`;
@@ -1308,13 +1309,13 @@ function renderResidence() {
   return `
     <section class="page-stack residence-page">
       <div class="page-hero contests-hero">
-        <div><span class="eyebrow">Residencia de Bombot</span><h1>Aquí nadie se queda sin mimos.</h1><p>En casa pueden vivir ${HOME_LIMIT} Globs a la vez. Los demás se quedan aquí, hasta ${RESIDENCE_LIMIT}, y Bombot los mantiene comidos, limpios y contentos hasta que vuelvas a por ellos.</p></div>
+        <div><span class="eyebrow">Residencia de Bombot</span><h1>Aquí nadie se queda sin mimos.</h1>        <p>En casa pueden vivir ${getHomeLimit(state)} Globs a la vez. Los demás se quedan aquí, hasta ${getResidenceLimit(state)}, y Bombot los mantiene comidos, limpios y contentos hasta que vuelvas a por ellos.</p></div>
         <div class="hero-bombot"><img src="${ASSETS.bombot}" alt="Bombot" /></div>
       </div>
       <button class="back-to-shopping" data-view="shopping">← Volver a Compras</button>
-      <div class="section-heading"><div><span class="eyebrow">En casa</span><h2>${state.globs.length} / ${HOME_LIMIT}</h2></div></div>
+      <div class="section-heading"><div><span class="eyebrow">En casa</span><h2>${state.globs.length} / ${getHomeLimit(state)}</h2></div></div>
       <div class="residence-grid">${state.globs.map((glob) => renderResidenceGlob(glob, 'home')).join('')}</div>
-      <div class="section-heading"><div><span class="eyebrow">En la residencia</span><h2>${state.residence.length} / ${RESIDENCE_LIMIT}</h2></div></div>
+      <div class="section-heading"><div><span class="eyebrow">En la residencia</span><h2>${state.residence.length} / ${getResidenceLimit(state)}</h2></div></div>
       <div class="residence-grid">${state.residence.length
         ? state.residence.map((glob) => renderResidenceGlob(glob, 'residence')).join('')
         : '<div class="empty-shop card"><span>□</span><h2>La residencia está vacía</h2><p>Cuando tengas más de tres Globs, los que no quepan en casa se quedarán aquí.</p></div>'}</div>
@@ -1528,7 +1529,7 @@ function renderReplacePickModal() {
       <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-modal-body>
         <button class="modal-close" data-action="close-modal" aria-label="Cerrar">×</button>
         <span class="eyebrow">No queda sitio</span><h2 id="modal-title">¿Quieres sustituir a uno?</h2>
-        <p>Ya tienes ${HOME_LIMIT} Globs en casa y ${RESIDENCE_LIMIT} en la residencia. Para que llegue uno nuevo, tendrías que despedirte de otro. Elige a cuál, o cierra para no hacer nada.</p>
+        <p>Ya tienes ${getHomeLimit(state)} Globs en casa y ${getResidenceLimit(state)} en la residencia. Para que llegue uno nuevo, tendrías que despedirte de otro. Elige a cuál, o cierra para no hacer nada.</p>
         <div class="replace-list">${candidates.map((glob) => {
           const species = getSpecies(glob.speciesId);
           const place = state.globs.some((candidate) => candidate.id === glob.id) ? 'En casa' : 'En la residencia';
@@ -2568,7 +2569,7 @@ app.addEventListener('click', (event) => {
     const result = storeInResidence(state, storeButton.dataset.storeGlob);
     if (result.ok) showBombot(`Yo cuidaré de ${result.glob.name} en la residencia. Puedes venir a por él cuando quieras.`);
     else if (result.reason === 'last') showToast('Tiene que quedar al menos un Glob en casa.', '!');
-    else if (result.reason === 'residence-full') showToast(`La residencia está llena (${RESIDENCE_LIMIT} Globs).`, '!');
+    else if (result.reason === 'residence-full') showToast(`La residencia está llena (${getResidenceLimit(state)} Globs).`, '!');
     render();
     return;
   }
@@ -2577,7 +2578,7 @@ app.addEventListener('click', (event) => {
   if (takeButton) {
     const result = takeFromResidence(state, takeButton.dataset.takeGlob);
     if (result.ok) showBombot(`${result.glob.name} vuelve a casa limpio, comido y con ganas de veros.`);
-    else if (result.reason === 'home-full') showToast(`En casa solo caben ${HOME_LIMIT} Globs. Deja antes a uno en la residencia.`, '!');
+    else if (result.reason === 'home-full') showToast(`En casa solo caben ${getHomeLimit(state)} Globs. Deja antes a uno en la residencia.`, '!');
     render();
     return;
   }

@@ -1080,6 +1080,7 @@ export async function startCompetition(env, competitionId, levelIndex) {
 
     let outcome;
     let detailsHtml = '';
+    let quickChatDisqualified = false;
     // La prueba monta primero su pantalla; después se conecta la retransmisión a sus sucesos reales.
     const live = (makeGame) => {
       const pending = [];
@@ -1089,7 +1090,10 @@ export async function startCompetition(env, competitionId, levelIndex) {
         else pending.push(event);
       };
       const game = makeGame(onEvent);
-      commentary = startCompetitionCommentary(ui, { glob, competition, rivals, levelIndex });
+      commentary = startCompetitionCommentary(ui, { glob, competition, rivals, levelIndex, state: env.state, species: getSpecies(glob.speciesId), trainerName: 'Entrenador', onQuickChatDisqualified: () => {
+        quickChatDisqualified = true;
+        env.bombot(`${glob.name} ha sido descalificado por abusar del quick chat.`);
+      } });
       pending.splice(0).forEach((event) => commentary.emit(event));
       ui.setLocked(true, 'La prueba está en marcha: no puedes salir hasta que termine.');
       return game
@@ -1126,6 +1130,10 @@ export async function startCompetition(env, competitionId, levelIndex) {
       const result = await live((onEvent) => playBattle(ui, { glob, rival: rivals[0], level, onEvent }));
       outcome = { won: result.won, score: result.score };
       detailsHtml = `<p>Turnos: ${result.turns} · Vitalidad restante: ${result.hpLeft}%</p>`;
+    }
+    if (quickChatDisqualified) {
+      outcome = { won: false, score: 0 };
+      detailsHtml = `<p class="form-error">¡Descalificado por abusar del quick chat! Bombot ha cerrado el micrófono tras 63 interrupciones.</p>${detailsHtml}`;
     }
     if (ui.closed) return;
 

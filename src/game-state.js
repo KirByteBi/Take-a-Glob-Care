@@ -209,6 +209,16 @@ const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, value))
 // Solo puede haber 3 Globs en casa a la vez. Hasta 7 más se quedan en la residencia de Bombot.
 export const HOME_LIMIT = 3;
 export const RESIDENCE_LIMIT = 7;
+export const GLOB_ACCOUNT_HOME_LIMIT = 5;
+export const GLOB_ACCOUNT_RESIDENCE_LIMIT = 10;
+
+export function getHomeLimit(state) {
+  return state?.accountTier === 'glob' ? GLOB_ACCOUNT_HOME_LIMIT : HOME_LIMIT;
+}
+
+export function getResidenceLimit(state) {
+  return state?.accountTier === 'glob' ? GLOB_ACCOUNT_RESIDENCE_LIMIT : RESIDENCE_LIMIT;
+}
 
 export function getAllGlobs(state) {
   return [...state.globs, ...(state.residence ?? [])];
@@ -216,8 +226,8 @@ export function getAllGlobs(state) {
 
 // Dónde iría un Glob nuevo: a casa si hay sitio, si no a la residencia, o a ningún sitio.
 export function getNewGlobDestination(state) {
-  if (state.globs.length < HOME_LIMIT) return 'home';
-  if ((state.residence ?? []).length < RESIDENCE_LIMIT) return 'residence';
+  if (state.globs.length < getHomeLimit(state)) return 'home';
+  if ((state.residence ?? []).length < getResidenceLimit(state)) return 'residence';
   return null;
 }
 
@@ -235,7 +245,7 @@ export function storeInResidence(state, id) {
   const glob = state.globs.find((candidate) => candidate.id === id);
   if (!glob) return { ok: false, reason: 'missing' };
   if (state.globs.length <= 1) return { ok: false, reason: 'last' };
-  if (state.residence.length >= RESIDENCE_LIMIT) return { ok: false, reason: 'residence-full' };
+  if (state.residence.length >= getResidenceLimit(state)) return { ok: false, reason: 'residence-full' };
   state.globs = state.globs.filter((candidate) => candidate.id !== id);
   state.residence.push(glob);
   if (state.activeGlobId === id) state.activeGlobId = state.globs[0].id;
@@ -273,7 +283,7 @@ export function abandonGlob(state, id) {
 export function takeFromResidence(state, id) {
   const glob = state.residence.find((candidate) => candidate.id === id);
   if (!glob) return { ok: false, reason: 'missing' };
-  if (state.globs.length >= HOME_LIMIT) return { ok: false, reason: 'home-full' };
+  if (state.globs.length >= getHomeLimit(state)) return { ok: false, reason: 'home-full' };
   state.residence = state.residence.filter((candidate) => candidate.id !== id);
   ['food', 'water', 'clean', 'fun'].forEach((need) => {
     glob.needs[need] = Math.max(glob.needs[need] ?? 0, 90);
@@ -367,6 +377,7 @@ export function ensureGlobDefaults(glob) {
 export function createInitialState() {
   return {
     version: 1,
+    accountTier: 'guest',
     hasAdopted: false,
     activeGlobId: null,
     globs: [],
@@ -412,6 +423,7 @@ function normalizeState(candidate) {
   return migrateGlobContests({
     ...fallback,
     ...candidate,
+    accountTier: candidate.accountTier === 'glob' ? 'glob' : 'guest',
     currencies: { ...fallback.currencies, ...candidate.currencies },
     stats: { ...fallback.stats, ...candidate.stats },
     purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
@@ -457,11 +469,12 @@ function migrateGlobContests(state) {
 // Partidas antiguas: si había más de 3 Globs en casa, los que sobran pasan a la residencia.
 // Se mantiene en casa al Glob activo. Nunca se borra ningún Glob, aunque la residencia supere su límite.
 function moveOverflowToResidence(state) {
-  if (state.globs.length <= HOME_LIMIT) return state;
+  const homeLimit = getHomeLimit(state);
+  if (state.globs.length <= homeLimit) return state;
   const active = state.globs.find((glob) => glob.id === state.activeGlobId) ?? state.globs[0];
   const others = state.globs.filter((glob) => glob !== active);
-  state.globs = [active, ...others.slice(0, HOME_LIMIT - 1)];
-  state.residence = [...state.residence, ...others.slice(HOME_LIMIT - 1)];
+  state.globs = [active, ...others.slice(0, homeLimit - 1)];
+  state.residence = [...state.residence, ...others.slice(homeLimit - 1)];
   return state;
 }
 

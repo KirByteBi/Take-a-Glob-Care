@@ -5,6 +5,54 @@ const recentTemplates = [];
 const MAX_RECENT_TEMPLATES = 10;
 const FINAL_EVENT_TYPES = new Set(['race.finish', 'obstacle.finish', 'obstacle.disqualified', 'battle.ko', 'competition.finish']);
 
+const QUICK_CHAT = [
+  { id: 'i-ex', prefix: 'IEx.', text: '{name} está aquí para entretenerse.', unlock: () => true },
+  { id: 'i-st', prefix: 'ISt.', text: '¿Alguien ha visto el estilo de {name}?', unlock: () => true },
+  { id: 'cheer', text: '¡Vamos, {name}! Hazlo por {family}.', unlock: () => true },
+  { id: 'trainer', text: '{trainer}, esta prueba te está mirando.', unlock: () => true },
+  { id: 'color', text: 'El {color} siempre llega con estilo.', unlock: (context) => context.state.progression.completedContests.length >= 1 },
+  { id: 'win', text: 'Una victoria más y Bombot tendrá que cambiar de discurso.', unlock: (context) => context.state.progression.completedContests.length >= 2 },
+  { id: 'mic', text: 'Bombot, ¿ese micrófono tiene volumen bajo o eres tú?', unlock: (context) => context.state.progression.completedContests.length >= 3 },
+  { id: 'warmup', text: 'Esto parece el calentamiento de {name}.', unlock: (context) => context.state.progression.completedContests.length >= 4 },
+  { id: 'not-nervous', text: 'No estoy nervioso. Bombot sí.', unlock: (context) => context.state.progression.completedContests.length >= 5 },
+  { id: 'family', text: 'La familia {family} manda un saludo.', unlock: (context) => context.state.progression.completedContests.length >= 6 },
+  { id: 'globs', text: 'Tengo suficientes Globs para llenar el podio.', unlock: (context) => context.state.globs.length + context.state.residence.length >= 4 },
+  { id: 'globets', text: 'Los Globets me miran desde el bolsillo.', unlock: (context) => context.state.currencies.globets >= 5 },
+  { id: 'pycoins', text: 'Hasta mis PyCoins están animando.', unlock: (context) => context.state.currencies.pycoins >= 100 },
+  { id: 'sleep', text: 'Bombot, ¿has dormido o solo has retransmitido?', unlock: (context) => context.state.progression.completedContests.length >= 8 },
+  { id: 'noelia', text: 'NOelia, NO. Pero gracias por estar aquí.', unlock: (context) => context.state.progression.completedContests.some((key) => key.includes('campeonato')) },
+  { id: 'prize', text: 'El premio está al lado del micrófono, ¿verdad?', unlock: (context) => context.state.progression.completedContests.length >= 10 },
+  { id: 'pose', text: '{name} ya ensayó esa pose en casa.', unlock: (context) => context.state.globs.length >= 2 },
+  { id: 'house', text: 'Mi casa tiene mejor público que este pabellón.', unlock: (context) => context.state.home?.placed?.length >= 3 },
+  { id: 'residence', text: 'Bombot cuida a mis Globs. Yo cuido el espectáculo.', unlock: (context) => context.state.residence.length >= 1 },
+  { id: 'trainer-xp', text: 'Mi XP de entrenador tiene más voz que el comentarista.', unlock: (context) => context.state.progression.globalXp >= 60 },
+  { id: 'fast', text: 'Eso ha sido rápido... demasiado rápido.', unlock: (context) => context.state.progression.completedContests.length >= 12 },
+  { id: 'style', text: 'El estilo de {family} no entra en el reglamento.', unlock: (context) => context.state.progression.completedContests.length >= 14 },
+  { id: 'camera', text: '¿Hay cámara para {name} o seguimos con Bombot?', unlock: (context) => context.state.progression.completedContests.length >= 16 },
+  { id: 'coach', text: '{trainer} aprueba este minuto de caos.', unlock: (context) => context.state.progression.globalXp >= 140 },
+  { id: 'crowd', text: 'El público está a punto de aprender una palabra nueva.', unlock: (context) => context.state.progression.completedContests.length >= 18 },
+  { id: 'champion', text: 'Campeón, esta vez no te libras de nosotros.', unlock: (context) => context.state.progression.completedContests.some((key) => key.includes('campeonato')) },
+  { id: 'final', text: 'Esto merece un final con fuegos artificiales.', unlock: (context) => context.state.progression.completedContests.length >= 20 },
+  { id: 'respect', text: 'Bombot, respeto al escenario. Y al Glob.', unlock: (context) => context.state.progression.completedContests.length >= 22 },
+  { id: 'legend', text: '¿Leyenda? Yo solo estoy probando el micrófono.', unlock: (context) => context.state.progression.completedContests.length >= 25 },
+  { id: 'bombot', text: '¡Bombot, devuelves el micrófono o ponemos NOelia!', unlock: (context) => context.state.progression.completedContests.length >= 30 },
+];
+
+export function getQuickChatOptions(context) {
+  const available = QUICK_CHAT.filter((entry) => entry.unlock(context));
+  const start = Math.abs(String(context.glob?.id ?? '').split('').reduce((sum, char) => sum + char.charCodeAt(0), 0)) % Math.max(1, available.length);
+  return [...available.slice(start), ...available.slice(0, start)].slice(0, 4);
+}
+
+function fillQuickChat(text, context) {
+  const species = context.species ?? {};
+  return text
+    .replaceAll('{name}', context.glob?.name ?? 'Mi Glob')
+    .replaceAll('{trainer}', context.trainerName ?? 'Entrenador')
+    .replaceAll('{family}', species.name ?? 'Glob')
+    .replaceAll('{color}', species.tagline ?? 'Glob');
+}
+
 const random = (list) => list[Math.floor(Math.random() * list.length)];
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''));
 
@@ -247,6 +295,8 @@ export function startCompetitionCommentary(ui, context) {
   let hijacked = false;
   let lastShownAt = 0;
   let lastEvent = { type: 'competition.start' };
+  let quickChatCount = 0;
+  let disqualified = false;
   const noeliaCompetes = context.rivals.some((rival) => rival.bot.style === 'cruel');
   const shouldHijack = noeliaCompetes || Math.random() < 0.2;
 
@@ -280,6 +330,41 @@ export function startCompetitionCommentary(ui, context) {
     else if (queue.length < 5 || line.priority >= 3) queue.push(line);
     if (wasEmpty && queue.length) schedule(Math.max(250, 2600 - (Date.now() - lastShownAt)));
   };
+
+  const quickChatPanel = document.createElement('div');
+  quickChatPanel.className = 'quick-chat';
+  quickChatPanel.innerHTML = '<small>MI GLOB · Quick chat</small><div></div>';
+  const quickChatButtons = quickChatPanel.querySelector('div');
+  getQuickChatOptions(context).forEach((entry) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${entry.prefix ? `${entry.prefix} ` : ''}${fillQuickChat(entry.text, context)}`;
+    button.addEventListener('click', () => {
+      if (stopped || disqualified) return;
+      quickChatCount += 1;
+      enqueue({
+        speaker: context.glob?.name ?? 'Mi Glob',
+        kind: 'quick-chat',
+        priority: 5,
+        id: `quick-chat-${quickChatCount}`,
+        text: fillQuickChat(entry.text, context),
+      }, true);
+      if (quickChatCount >= 63) {
+        disqualified = true;
+        enqueue({
+          speaker: 'Bombot',
+          kind: 'bombot-angry',
+          priority: 5,
+          id: 'quick-chat-disqualified',
+          text: '¡63 interrupciones! Se acabó. Te descalifico por exceso de charla.',
+        }, true);
+        context.onQuickChatDisqualified?.();
+        quickChatButtons.querySelectorAll('button').forEach((item) => { item.disabled = true; });
+      }
+    });
+    quickChatButtons.append(button);
+  });
+  ui.body.append(quickChatPanel);
 
   const hijack = (event = lastEvent) => {
     if (!shouldHijack || hijacked || stopped) return;
@@ -323,5 +408,5 @@ export function startCompetitionCommentary(ui, context) {
     clearTimeout(hijackTimer);
   };
   ui.onDispose(stop);
-  return { emit, stop };
+  return { emit, stop, quickChatCount: () => quickChatCount, disqualified: () => disqualified };
 }
