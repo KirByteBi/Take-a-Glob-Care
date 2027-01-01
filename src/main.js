@@ -120,6 +120,8 @@ import {
   getAccountUsername,
   getExistingSession,
   loadCloudState,
+  loadGlobDefendersProgress,
+  getGlobDefendersBadgeRewards,
   saveCloudStateNow,
   scheduleCloudSave,
   signInAccount,
@@ -425,6 +427,12 @@ async function connectAccountSession(session, { created = false } = {}) {
   let offlineHours = 0;
   let cloudState = null;
   let cloudLoadFailed = false;
+  let globDefendersProgress = null;
+  try {
+    globDefendersProgress = await loadGlobDefendersProgress(userId);
+  } catch (error) {
+    console.warn('No se pudo consultar el progreso de Glob Defenders:', error);
+  }
   try {
     cloudState = await loadCloudState(userId);
   } catch (error) {
@@ -462,6 +470,50 @@ async function connectAccountSession(session, { created = false } = {}) {
 
   if (!cloudLoadFailed) {
     try {
+      const unlockedBadges = getGlobDefendersBadgeRewards(globDefendersProgress);
+      const claimed = new Set(state.crossGameRewardsClaimed ?? []);
+      const newBadges = unlockedBadges.filter((badge) => !claimed.has(badge));
+      if (newBadges.includes('unmenaced')) {
+        if (!state.accessories.includes('cristalbrero')) state.accessories.push('cristalbrero');
+        state.home.furniture['crystal-furniture'] = (state.home.furniture['crystal-furniture'] ?? 0) + 1;
+        state.home.furniture['lilac-orb'] = (state.home.furniture['lilac-orb'] ?? 0) + 1;
+      }
+      if (newBadges.includes('across_time')) state.home.furniture['clock-furniture'] = (state.home.furniture['clock-furniture'] ?? 0) + 1;
+      if (newBadges.includes('paracristal_dimension')) {
+        state.currencies.pycoins += 1000;
+        state.inventory['glob-kibble'] = (state.inventory['glob-kibble'] ?? 0) + 15;
+        state.inventory['glob-cookies'] = (state.inventory['glob-cookies'] ?? 0) + 15;
+        state.inventory['fresh-water'] = (state.inventory['fresh-water'] ?? 0) + 15;
+        state.inventory['berry-shake'] = (state.inventory['berry-shake'] ?? 0) + 15;
+      }
+      if (newBadges.includes('fracstral_victory')) {
+        state.inventory['glob-kibble'] = (state.inventory['glob-kibble'] ?? 0) + 10;
+        state.inventory['glob-cookies'] = (state.inventory['glob-cookies'] ?? 0) + 10;
+        state.inventory['fresh-water'] = (state.inventory['fresh-water'] ?? 0) + 10;
+        state.inventory['berry-shake'] = (state.inventory['berry-shake'] ?? 0) + 10;
+      }
+      let generalPycoins = 0;
+      let generalFood = 0;
+      let generalDrink = 0;
+      newBadges.forEach((badge) => {
+        if (/^(antiNormal|unnormal)$/i.test(badge)) {
+          generalPycoins += 60;
+          generalFood += 3;
+          generalDrink += 3;
+        } else if (/^(winCorrupto|corrupt\d+|corruptMimic|mimicRevenge)$/i.test(badge)) {
+          generalPycoins += 30;
+          generalFood += 1;
+          generalDrink += 1;
+        }
+      });
+      state.currencies.pycoins += generalPycoins;
+      state.inventory['glob-kibble'] = (state.inventory['glob-kibble'] ?? 0) + generalFood;
+      state.inventory['glob-cookies'] = (state.inventory['glob-cookies'] ?? 0) + generalFood;
+      state.inventory['fresh-water'] = (state.inventory['fresh-water'] ?? 0) + generalDrink;
+      state.inventory['berry-shake'] = (state.inventory['berry-shake'] ?? 0) + generalDrink;
+      newBadges.forEach((badge) => claimed.add(badge));
+      state.crossGameRewardsClaimed = [...claimed];
+      if (newBadges.length) account.message = 'Se han aplicado recompensas por tus emblemas de Glob Defenders.';
       await saveCloudStateNow(userId, state);
       clearAccountLocalDirty(userId);
       account.cloudWritable = true;

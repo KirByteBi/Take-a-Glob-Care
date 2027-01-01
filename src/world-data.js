@@ -546,6 +546,7 @@ export const ACCESSORY_SLOTS = [
 ];
 
 export const ACCESSORIES = [
+  { id: 'cristalbrero', slot: 'hat', name: 'Cristalbrero', tags: ['covers-head', 'tall'], art: svgUri(`<g stroke="${INK}" stroke-width="5" stroke-linejoin="round"><path d="M12 72L50 12L88 72Z" fill="#61b8e8"/><circle cx="50" cy="56" r="18" fill="#f4cf4f"/><circle cx="34" cy="68" r="14" fill="#ffbfd2"/><circle cx="66" cy="68" r="14" fill="#d7d0ff"/><path d="M50 12L68 48L50 84L32 48Z" fill="#61b8e8" fill-opacity=".45"/></g>`) },
   { id: 'gorra-azul', slot: 'hat', name: 'Gorra azul', tags: ['covers-head'], art: svgUri(`<path d="M18 70c0-26 14-44 34-44s32 16 32 40z" fill="#61b8e8" stroke="${INK}" stroke-width="6"/><path d="M70 64c12 0 22 4 26 10H50z" fill="#3f8fc0" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/><circle cx="51" cy="25" r="6" fill="#fffefa" stroke="${INK}" stroke-width="4"/>`) },
   { id: 'lazo-rosa', slot: 'hat', name: 'Lazo rosa', tags: ['small'], art: svgUri(`<path d="M50 58L14 36v44zM50 58l36-22v44z" fill="#f18db3" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/><circle cx="50" cy="58" r="11" fill="#ffb3cf" stroke="${INK}" stroke-width="6"/>`) },
   { id: 'sombrero-copa', slot: 'hat', name: 'Sombrero de copa', tags: ['covers-head', 'tall'], art: svgUri(`<rect x="28" y="10" width="44" height="62" rx="4" fill="#1f2128"/><rect x="28" y="54" width="44" height="10" fill="#f18db3"/><rect x="8" y="70" width="84" height="14" rx="7" fill="#1f2128"/>`) },

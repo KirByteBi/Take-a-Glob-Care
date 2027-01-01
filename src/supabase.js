@@ -188,6 +188,22 @@ export async function loadCloudState(userId) {
   return getNamespacedState(data?.progress);
 }
 
+export function getGlobDefendersBadgeRewards(progress) {
+  const badges = progress?.badges;
+  if (!badges || typeof badges !== 'object' || Array.isArray(badges)) return [];
+  return Object.entries(badges).filter(([, value]) => value === true).map(([id]) => id);
+}
+
+export async function loadGlobDefendersProgress(userId) {
+  const { data, error } = await client
+    .from('player_progress')
+    .select('progress')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.progress ?? null;
+}
+
 export function mergeCloudProgress(currentProgress, state, savedAt = new Date().toISOString()) {
   const current = currentProgress && typeof currentProgress === 'object' && !Array.isArray(currentProgress)
     ? currentProgress

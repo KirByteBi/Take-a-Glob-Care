@@ -400,6 +400,7 @@ export function createInitialState() {
     purchasableEvolutions: [],
     inventory: {},
     seenCaretakerIds: [],
+    crossGameRewardsClaimed: [],
     progression: {
       globalXp: 0,
       completedContests: [],
@@ -429,6 +430,7 @@ function normalizeState(candidate) {
     purchasableEvolutions: Array.isArray(candidate.purchasableEvolutions) ? candidate.purchasableEvolutions : [],
     inventory: candidate.inventory && typeof candidate.inventory === 'object' ? candidate.inventory : {},
     seenCaretakerIds: [...new Set((Array.isArray(candidate.seenCaretakerIds) ? candidate.seenCaretakerIds : []).filter((id) => typeof id === 'string'))],
+    crossGameRewardsClaimed: [...new Set((Array.isArray(candidate.crossGameRewardsClaimed) ? candidate.crossGameRewardsClaimed : []).filter((id) => typeof id === 'string'))],
     progression: {
       ...fallback.progression,
       ...(candidate.progression ?? {}),
@@ -608,6 +610,7 @@ export function mergeStates(left, right) {
     inventory,
     accessories: mergeUnique(a.accessories, b.accessories),
     seenCaretakerIds: mergeUnique(a.seenCaretakerIds, b.seenCaretakerIds),
+    crossGameRewardsClaimed: mergeUnique(a.crossGameRewardsClaimed, b.crossGameRewardsClaimed),
     purchasableEvolutions: mergeUnique(a.purchasableEvolutions, b.purchasableEvolutions),
     memorial: mergeRecordById(a.memorial, b.memorial, (leftEntry, rightEntry) => ({ ...leftEntry, ...rightEntry })),
     progression: {
