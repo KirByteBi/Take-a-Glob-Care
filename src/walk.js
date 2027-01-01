@@ -38,6 +38,7 @@ import { playMusic } from './music.js';
 const WALK_SPEED = 14;
 const ROUTE_STEP = 1.6;
 const EVENT_RADIUS = 5.5;
+const WALK_COOLDOWN_MS = 30 * 60 * 1000;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -142,6 +143,102 @@ function polylineInfo(points) {
   const cumulative = [0];
   for (let i = 1; i < points.length; i += 1) cumulative.push(cumulative[i - 1] + dist(points[i - 1], points[i]));
   return { cumulative, length: cumulative[cumulative.length - 1] };
+}
+
+function segmentHitsCircle(a, b, center, radius) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0
+    ? 0
+    : clamp(((center.x - a.x) * dx + (center.y - a.y) * dy) / lengthSquared);
+  return dist({ x: a.x + dx * t, y: a.y + dy * t }, center) <= radius;
+}
+
+function segmentHitsRect(a, b, rect, padding = 0) {
+  const left = rect.x - padding;
+  const right = rect.x + rect.w + padding;
+  const top = rect.y - padding;
+  const bottom = rect.y + rect.h + padding;
+  const inside = (point) => point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
+  if (inside(a) || inside(b)) return true;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const segments = [
+    [{ x: left, y: top }, { x: right, y: top }],
+    [{ x: right, y: top }, { x: right, y: bottom }],
+    [{ x: right, y: bottom }, { x: left, y: bottom }],
+    [{ x: left, y: bottom }, { x: left, y: top }],
+  ];
+  return segments.some(([c, d]) => {
+    const rx = c.x - d.x;
+    const ry = c.y - d.y;
+    const sx = a.x - b.x;
+    const sy = a.y - b.y;
+    const denominator = rx * sy - ry * sx;
+    if (Math.abs(denominator) < 0.0001) return false;
+    const t = ((a.x - c.x) * sy - (a.y - c.y) * sx) / denominator;
+    const u = ((a.x - c.x) * ry - (a.y - c.y) * rx) / denominator;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+  });
+}
+
+function segmentBlocked(map, a, b) {
+  if (map.buildings.some((building) => segmentHitsRect(a, b, building, 1.2))) return true;
+  if (map.fountains.some((fountain) => segmentHitsCircle(a, b, fountain, 4))) return true;
+  return map.places.some((place) => ['park', 'pool'].includes(place.type)
+    && segmentHitsCircle(a, b, place, place.type === 'park' ? 8 : 6));
+}
+
+function routeToHome(map, from) {
+  const direct = [{ ...from }, { ...map.home }];
+  if (!segmentBlocked(map, direct[0], direct[1])) return direct;
+  const step = 2;
+  const key = (x, y) => `${x},${y}`;
+  const start = { x: Math.round(from.x / step), y: Math.round(from.y / step) };
+  const goal = { x: Math.round(map.home.x / step), y: Math.round(map.home.y / step) };
+  const blocked = (x, y) => {
+    const point = { x: x * step, y: y * step };
+    if (point.x < 1 || point.x > 99 || point.y < 1 || point.y > 99) return true;
+    return map.buildings.some((building) => point.x >= building.x - 1.2 && point.x <= building.x + building.w + 1.2
+      && point.y >= building.y - 1.2 && point.y <= building.y + building.h + 1.2)
+      || map.fountains.some((fountain) => dist(point, fountain) <= 4)
+      || map.places.some((place) => ['park', 'pool'].includes(place.type)
+        && dist(point, place) <= (place.type === 'park' ? 8 : 6));
+  };
+  const open = [{ ...start, g: 0, f: dist(start, goal) }];
+  const cameFrom = new Map();
+  const costs = new Map([[key(start.x, start.y), 0]]);
+  const directions = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  while (open.length) {
+    open.sort((a, b) => a.f - b.f);
+    const current = open.shift();
+    const currentKey = key(current.x, current.y);
+    if (current.x === goal.x && current.y === goal.y) {
+      const path = [{ ...map.home }];
+      let cursor = currentKey;
+      while (cameFrom.has(cursor)) {
+        const [x, y] = cursor.split(',').map(Number);
+        path.unshift({ x: x * step, y: y * step });
+        cursor = cameFrom.get(cursor);
+      }
+      path.unshift({ ...from });
+      return path;
+    }
+    directions.forEach(([dx, dy]) => {
+      const x = current.x + dx;
+      const y = current.y + dy;
+      if (blocked(x, y)) return;
+      const nextKey = key(x, y);
+      const moveCost = dx && dy ? Math.SQRT2 : 1;
+      const nextCost = current.g + moveCost;
+      if (nextCost >= (costs.get(nextKey) ?? Infinity)) return;
+      costs.set(nextKey, nextCost);
+      cameFrom.set(nextKey, currentKey);
+      open.push({ x, y, g: nextCost, f: nextCost + dist({ x, y }, goal) });
+    });
+  }
+  return direct;
 }
 
 function pointAt(points, cumulative, s) {
@@ -382,15 +479,21 @@ export async function startWalk(env) {
     ui.close();
     return;
   }
-  await planAndWalk(env, ui, glob);
+  const elapsed = Date.now() - (glob.lastWalkCompletedAt ?? 0);
+  const repeated = elapsed >= 0 && elapsed < WALK_COOLDOWN_MS;
+  const fatigueFactor = repeated ? 0.25 + Math.random() * 0.25 : 1;
+  if (repeated) {
+    env.toast?.(`${glob.name} está cansado: repetirá el paseo con un 50–75% menos de rendimiento.`, '!');
+  }
+  await planAndWalk(env, ui, glob, fatigueFactor, repeated);
   if (!ui.closed) ui.close();
 }
 
-async function planAndWalk(env, ui, glob) {
+async function planAndWalk(env, ui, glob, fatigueFactor = 1, repeated = false) {
   const map = buildMap();
   const route = await planRoute(ui, glob, map);
   if (!route || ui.closed) return;
-  await runWalk(env, ui, glob, map, route);
+  await runWalk(env, ui, glob, map, route, fatigueFactor, repeated);
 }
 
 function planRoute(ui, glob, map) {
@@ -421,7 +524,9 @@ function planRoute(ui, glob, map) {
     let points = [];
     let drawing = false;
     const routeLength = () => polylineInfo(points).length;
-    const usedLength = () => (points.length ? routeLength() + dist(points[points.length - 1], map.home) : 0);
+    const usedLength = () => (points.length
+      ? routeLength() + polylineInfo(routeToHome(map, points[points.length - 1])).length
+      : 0);
     const startButton = ui.body.querySelector('[data-start]');
     const label = ui.body.querySelector('[data-budget-label]');
     const bar = ui.body.querySelector('[data-budget-bar]');
@@ -448,8 +553,9 @@ function planRoute(ui, glob, map) {
       const point = toMap(event);
       const last = points[points.length - 1];
       if (dist(point, last) < ROUTE_STEP) return;
+      if (segmentBlocked(map, last, point)) return;
       const candidate = [...points, point];
-      const used = polylineInfo(candidate).length + dist(point, map.home);
+      const used = polylineInfo(candidate).length + polylineInfo(routeToHome(map, point)).length;
       if (used > maxLength) return;
       points.push(point);
       updateBudget();
@@ -462,7 +568,11 @@ function planRoute(ui, glob, map) {
     ui.body.querySelector('[data-cancel]').addEventListener('click', () => resolve(null));
     startButton.addEventListener('click', () => {
       const finalPoints = [...points];
-      if (dist(finalPoints[finalPoints.length - 1], map.home) > 1) finalPoints.push({ ...map.home });
+      const last = finalPoints[finalPoints.length - 1];
+      if (dist(last, map.home) > 1) {
+        const returnRoute = routeToHome(map, last);
+        finalPoints.push(...returnRoute.slice(1));
+      }
       resolve(finalPoints);
     });
 
@@ -506,7 +616,7 @@ function createDialog(ui) {
   });
 }
 
-async function runWalk(env, ui, glob, map, route) {
+async function runWalk(env, ui, glob, map, route, fatigueFactor = 1, repeated = false) {
   const { state } = env;
   // Durante el paseo no se puede salir: hay que volver a casa.
   ui.setLocked(true, `Estás de paseo con ${glob.name}: no puedes salir hasta volver a casa.`);
@@ -719,7 +829,7 @@ async function runWalk(env, ui, glob, map, route) {
     if (!paused && !finished) {
       // Los eléctricos pasean mucho más rápido; los explosivos, más despacio.
       const familySpeed = { electric: 1.35, explosive: 0.8 }[glob.speciesId] ?? 1;
-      const speed = WALK_SPEED * familySpeed * (clock < slowUntil ? 0.35 : 1);
+      const speed = WALK_SPEED * familySpeed * fatigueFactor * (clock < slowUntil ? 0.35 : 1);
       s = Math.min(length, s + speed * dt);
       const position = pointAt(route, cumulative, s);
       if (Math.abs(position.dx ?? 0) > 0.001) facing = Math.sign(position.dx);
@@ -753,10 +863,11 @@ async function runWalk(env, ui, glob, map, route) {
       fun: 14 + length * 0.1,
       friendship: 2 + length * 0.03,
     });
-    const staminaGain = 3 + length * 0.06;
+    const staminaGain = (3 + length * 0.06) * fatigueFactor;
     const staminaApplied = addStamina(glob, staminaGain);
-    const learned = env.grantXp(glob, 'walk', 6 + length * 0.18, 4 + length * 0.05);
+    const learned = env.grantXp(glob, 'walk', (6 + length * 0.18) * fatigueFactor, (4 + length * 0.05) * fatigueFactor);
     state.stats.walks = (state.stats.walks ?? 0) + 1;
+    glob.lastWalkCompletedAt = Date.now();
     env.spendWalkRest?.(glob);
     env.save();
     if (ui.closed) return;
@@ -767,7 +878,7 @@ async function runWalk(env, ui, glob, map, route) {
       <ul class="reward-list">
         <li>+${learned.learned} XP de paseo · +${learned.gained} XP de cuidador</li>
         <li>Rendimiento +${staminaApplied.toFixed(1)} (${Math.round(glob.stamina)} / ${getStaminaCap(glob)})</li>
-        <li>Estado: algo más cansado y sediento, pero más contento y con más amistad.</li>
+        <li>${repeated ? 'Paseo repetido: el 50–75% menos de rendimiento se ha aplicado por cansancio.' : 'Estado: algo más cansado y sediento, pero más contento y con más amistad.'}</li>
         ${found.length ? `<li>Encontrado: ${found.map(escapeHtml).join(', ')}</li>` : '<li>No encontrasteis nada esta vez.</li>'}
         ${log.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
       </ul>

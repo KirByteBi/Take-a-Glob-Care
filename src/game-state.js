@@ -357,6 +357,7 @@ export function ensureGlobDefaults(glob) {
     best: glob.contests?.best && typeof glob.contests.best === 'object' ? glob.contests.best : {},
   };
   glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0, restBonus: 0 };
+  if (typeof glob.lastWalkCompletedAt !== 'number') glob.lastWalkCompletedAt = 0;
   // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
   if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();
   glob.stamina = Math.min(getStaminaCap(glob), glob.stamina);
