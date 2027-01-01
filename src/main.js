@@ -66,6 +66,7 @@ import {
   isRestProtected,
   protectRest,
   restoreRest,
+  grantTrainingRest,
   hasSeenCaretaker,
   REST_COSTS,
 } from './game-state.js';
@@ -1262,7 +1263,7 @@ function renderAdoptionCenter() {
           </div>
         </section>
       ` : ''}
-      <p class="currency-note"><img src="${ASSETS.currencies.globets}" alt="" /> Los Globets se reservarán para contenido especial futuro. No son necesarios para adoptar.</p>
+      <p class="currency-note"><img src="${ASSETS.currencies.globets}" alt="" /> El criadero nunca te pedirá Globets ni Globetines para adoptar. Los Globets sirven para comprar objetos mejores y contenido especial.</p>
     </section>
   `;
 }
@@ -1408,7 +1409,7 @@ function renderProfile(glob) {
           <div class="skill-row"><span>Combate</span><strong>${glob.xp.battle} XP</strong></div>
           <div class="skill-row"><span>Natación</span><strong>${Math.round(glob.skills.swim)} / 100</strong></div>
           ${TRAINING_STATS.map((stat) => `<div class="skill-row training-row" title="${escapeHtml(stat.description)}"><span>${stat.label}</span><em class="mini-meter"><i style="width:${Math.round(glob.training?.[stat.id] ?? 0)}%"></i></em><strong>${Math.round(glob.training?.[stat.id] ?? 0)} / 100</strong></div>`).join('')}
-          <p class="training-note">El frisbee entrena la recogida, la pelota la velocidad, la cuerda la concentración y los huesos el aguante. Cada cualidad sube como mucho 12 puntos al día.</p>
+          <p class="training-note">El frisbee entrena la recogida, la pelota la velocidad, la cuerda la concentración y los huesos el aguante. Cada cualidad tiene un ritmo diario de 36 puntos; después puedes seguir entrenando con menor rendimiento. Algunas bebidas dan 13 puntos de respiro adicionales.</p>
           ${TRICKS.map((trick) => `<div class="skill-row" title="${escapeHtml(trick.noteText)}"><span>${trick.icon} ${escapeHtml(trick.name)}</span><strong>${getTrickLevel(glob, trick.id) >= getTrickMastery(glob) ? 'Dominado' : `${getTrickLevel(glob, trick.id)} / ${getTrickMastery(glob)}`}</strong></div>`).join('')}
           <div class="skill-row"><span>Rendimiento de paseo</span><strong>${Math.round(glob.stamina)} / ${getStaminaCap(glob)}</strong></div>
           <div class="skill-row evolution-bonus-row"><span>${evolutionBonuses.trait}</span><strong>Etapa ${evolutionBonuses.stage + 1}</strong></div>
@@ -2009,6 +2010,7 @@ function useCareItem(item) {
   changeNeeds(glob, item.changes);
   const restoredRest = item.restBoost ? restoreRest(glob, item.restBoost) : 0;
   if (item.restProtectionHours) protectRest(glob, item.restProtectionHours);
+  const trainingRest = item.trainingRest ? grantTrainingRest(glob, item.trainingRest) : 0;
   markCared(glob);
   if (item.staminaBoost) addStamina(glob, item.staminaBoost);
   if (item.swimBoost) addSwimSkill(glob, item.swimBoost);
@@ -2022,7 +2024,10 @@ function useCareItem(item) {
   createEffects(item.effect);
   document.querySelector('#glob-interaction')?.classList.add('is-reacting');
   actionLocked = true;
-  const restNote = restoredRest ? ` · Sueño +${Math.round(restoredRest)}` : item.restProtectionHours ? ` · Sueño protegido ${item.restProtectionHours} h` : '';
+  const restNote = restoredRest ? ` · Sueño +${Math.round(restoredRest)}`
+    : item.restProtectionHours ? ` · Sueño protegido ${item.restProtectionHours} h`
+      : trainingRest ? ` · Respiro de entrenamiento +${trainingRest}`
+        : '';
   showToast(`${item.name}: ${item.reaction}${bonusXp ? ` · +${bonusXp} XP` : ''}${restNote}`, '✦');
   if (evolutionUnlockedNow) {
     setTimeout(() => showBombot(`${glob.name} está preparado para evolucionar. La decisión está disponible en su ficha.`), 350);
@@ -2281,7 +2286,7 @@ function playWithItem(item, throwGesture = null) {
     actionLocked = false;
     const coinMessage = earnedPycoins ? ` · +${earnedPycoins} PyCoins` : ' · recompensa diaria completada';
     const trainingMessage = trainedStat
-      ? (trained > 0.05 ? ` · +${trained.toFixed(1)} ${trainedLabel}` : ` · ${trainedLabel}: tope de hoy alcanzado`)
+      ? (trained > 0.05 ? ` · +${trained.toFixed(1)} ${trainedLabel}` : ` · ${trainedLabel}: sin más aprendizaje hoy`)
       : '';
     showToast(`${glob.name} ${item.reaction}: +${learnedXp} XP${trainingMessage} · +${globalXp} XP cuidador${coinMessage}`, '★');
     render();

@@ -299,26 +299,38 @@ export function addStamina(glob, amount) {
   return glob.stamina - before;
 }
 
-// Cada cualidad puede subir como mucho esto al día: entrenar lleva días, no minutos.
-export const DAILY_TRAINING_CAP = 12;
+// Punto de referencia diario: entrenar lleva días, no minutos.
+export const DAILY_TRAINING_CAP = 36;
 
-// Entrena una cualidad (catch, speed o focus). Cuanto más alta, más cuesta subirla.
-// Devuelve lo que ha subido de verdad (0 si ya llegó al tope de hoy).
+// Entrena una cualidad (catch, speed, focus o endurance). Cuanto más alta, más cuesta subirla.
+// Después del descanso diario el entrenamiento sigue siendo posible, pero su rendimiento
+// disminuye progresivamente en lugar de bloquearse por completo.
 export function trainGlob(glob, stat, amount) {
   if (!['catch', 'speed', 'focus', 'endurance'].includes(stat) || amount <= 0) return 0;
   glob.training = { catch: 0, speed: 0, focus: 0, endurance: 0, ...(glob.training ?? {}) };
   const today = new Date().toISOString().slice(0, 10);
-  if (glob.trainingDay?.date !== today) glob.trainingDay = { date: today, catch: 0, speed: 0, focus: 0, endurance: 0 };
+  if (glob.trainingDay?.date !== today) glob.trainingDay = { date: today, catch: 0, speed: 0, focus: 0, endurance: 0, restBonus: 0 };
   const before = glob.training[stat];
-  const room = Math.max(0, DAILY_TRAINING_CAP - (glob.trainingDay[stat] ?? 0));
+  const used = glob.trainingDay[stat] ?? 0;
+  const softCap = DAILY_TRAINING_CAP + (glob.trainingDay.restBonus ?? 0);
+  const overage = Math.max(0, used - softCap);
   let factor = 1 - before / 120;
   // Familia Marrón: le cuesta empezar, pero aprende más de lo que más repite.
   if (getSpecies(glob.speciesId).trainingStyle === 'repetition') factor *= 0.55 + before / 70;
-  const gain = Math.min(room, amount * factor);
+  const softFactor = used >= softCap ? 0.25 / (1 + overage / 36) : 1;
+  const gain = amount * factor * softFactor;
   glob.training[stat] = clamp(before + gain);
   const applied = glob.training[stat] - before;
   glob.trainingDay[stat] = (glob.trainingDay[stat] ?? 0) + applied;
   return applied;
+}
+
+export function grantTrainingRest(glob, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const today = new Date().toISOString().slice(0, 10);
+  if (glob.trainingDay?.date !== today) glob.trainingDay = { date: today, catch: 0, speed: 0, focus: 0, endurance: 0, restBonus: 0 };
+  glob.trainingDay.restBonus = (glob.trainingDay.restBonus ?? 0) + amount;
+  return amount;
 }
 
 export function addSwimSkill(glob, amount) {
@@ -344,7 +356,7 @@ export function ensureGlobDefaults(glob) {
     completed: Array.isArray(glob.contests?.completed) ? glob.contests.completed : [],
     best: glob.contests?.best && typeof glob.contests.best === 'object' ? glob.contests.best : {},
   };
-  glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0 };
+  glob.trainingDay = glob.trainingDay ?? { date: '', catch: 0, speed: 0, focus: 0, endurance: 0, restBonus: 0 };
   // Partidas antiguas: el contador de descuido empieza ahora, para no castigar de golpe.
   if (typeof glob.lastCaredAt !== 'number') glob.lastCaredAt = Date.now();
   glob.stamina = Math.min(getStaminaCap(glob), glob.stamina);

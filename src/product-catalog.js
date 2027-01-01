@@ -21,9 +21,24 @@ const PRODUCT_NAMES = {
   drink: [
     ['fresh-water', 'Agua fresca'], ['ice-water', 'Agua con hielo'], ['berry-shake', 'Batido de frutas'],
     ['apple-juice', 'Zumo de manzana'], ['mint-water', 'Agua de menta'], ['garden-smoothie', 'Batido del jardín'],
-    ['energy-drink', 'Bebida energética'], ['duck-lemonade', 'Limonada Ducky'], ['cloud-water', 'Agua de nube'],
-    ['star-shake', 'Batido estelar'], ['park-punch', 'Ponche del parque'], ['champion-juice', 'Zumo campeón'],
-    ['rainbow-smoothie', 'Batido arcoíris'], ['glob-tonic', 'Tónico Glob'], ['legend-elixir', 'Elixir de leyenda'],
+    ['energy-drink', 'Bebida energética', {
+      description: 'Da un respiro de 13 puntos para seguir entrenando hoy.',
+      trainingRest: 13,
+      reaction: 'recupera un pequeño respiro para entrenar',
+    }],
+    ['duck-lemonade', 'Limonada Ducky'], ['cloud-water', 'Agua de nube'],
+    ['star-shake', 'Batido estelar'], ['park-punch', 'Ponche del parque'],
+    ['champion-juice', 'Zumo campeón', {
+      description: 'Da un respiro de 13 puntos para seguir entrenando hoy.',
+      trainingRest: 13,
+      reaction: 'recupera un pequeño respiro para entrenar',
+    }],
+    ['rainbow-smoothie', 'Batido arcoíris'], ['glob-tonic', 'Tónico Glob', {
+      description: 'Da un respiro de 13 puntos para seguir entrenando hoy.',
+      trainingRest: 13,
+      reaction: 'recupera un pequeño respiro para entrenar',
+    }],
+    ['legend-elixir', 'Elixir de leyenda'],
     ['glob-coffee', 'Café Glob', {
       description: 'Mantiene el sueño durante 3 horas. Da energía, pero no recupera el descanso ya perdido.',
       cost: 8, currency: 'pycoins', unlock: { type: 'starter' }, tier: 2, xpGrant: 0, changes: { water: 5 }, restProtectionHours: 3,
@@ -134,7 +149,7 @@ function svgArt(category, index, name = '') {
 }
 
 function productDescription(category, index) {
-  const tier = index < 3 ? 'Un producto básico y fiable.' : index < 9 ? 'Se desbloquea al ganar experiencia de cuidador.' : 'Premio especial de concurso.';
+  const tier = index < 3 ? 'Un producto básico y fiable.' : index < 9 ? 'Se desbloquea al ganar experiencia de cuidador.' : 'Recompensa especial de concurso o de otras actividades.';
   const purpose = {
     food: 'Alimenta y reconforta al Glob.', drink: 'Hidrata y refresca al Glob.', clean: 'Ayuda a mantenerlo limpio.',
     ball: 'Entrena la velocidad: corre más rápido.', frisbee: 'Entrena la recogida: atrapa con más facilidad.', rope: 'Entrena la concentración: reacciona antes y se distrae menos.',
