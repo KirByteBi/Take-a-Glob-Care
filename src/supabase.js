@@ -15,6 +15,51 @@ const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   },
 });
 
+export const MAX_MULTIPLAYER_PLAYERS = 4;
+
+export function createMultiplayerRoom(roomCode, player, handlers = {}) {
+  const code = String(roomCode ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  if (!code) throw new Error('El código de sala no es válido.');
+  const channel = client.channel(`tagc-room:${code}`, {
+    config: { presence: { key: player.userId } },
+  });
+  channel
+    .on('presence', { event: 'sync' }, () => {
+      const players = Object.values(channel.presenceState()).flat().slice(0, MAX_MULTIPLAYER_PLAYERS);
+      handlers.onPresence?.(players);
+    })
+    .on('presence', { event: 'join' }, ({ newPresences }) => handlers.onJoin?.(newPresences))
+    .on('presence', { event: 'leave' }, ({ leftPresences }) => handlers.onLeave?.(leftPresences))
+    .on('broadcast', { event: 'chat' }, ({ payload }) => handlers.onChat?.(payload))
+    .on('broadcast', { event: 'gift' }, ({ payload }) => handlers.onGift?.(payload))
+    .on('broadcast', { event: 'walk' }, ({ payload }) => handlers.onWalk?.(payload))
+    .on('broadcast', { event: 'competition' }, ({ payload }) => handlers.onCompetition?.(payload))
+    .on('broadcast', { event: 'seed' }, ({ payload }) => handlers.onSeed?.(payload));
+
+  return {
+    code,
+    channel,
+    async connect() {
+      await channel.subscribe(async (status) => {
+        if (status !== 'SUBSCRIBED') return;
+        await channel.track({
+          userId: player.userId,
+          username: player.username,
+          globId: player.globId,
+          globName: player.globName,
+          joinedAt: Date.now(),
+        });
+      });
+    },
+    send(event, payload) {
+      return channel.send({ type: 'broadcast', event, payload });
+    },
+    disconnect() {
+      return channel.unsubscribe();
+    },
+  };
+}
+
 let saveTimer = null;
 let pendingSave = null;
 let saveQueue = Promise.resolve();

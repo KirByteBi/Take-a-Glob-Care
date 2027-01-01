@@ -53,6 +53,7 @@ import {
   checkNeglect,
   getRestartOptions,
   markCared,
+  mergeStates,
   trainGlob,
   isSpeciesUnlocked,
   describeSpeciesUnlock,
@@ -437,23 +438,14 @@ async function connectAccountSession(session, { created = false } = {}) {
     account.saveStatus = 'error';
   } else {
     const localDirty = isAccountLocalDirty(userId);
-    const hasConflict = Boolean(cloudState && accountLocal && localDirty
+    const hasDivergentLocalCopy = Boolean(cloudState && accountLocal && localDirty
       && JSON.stringify(cloudState) !== JSON.stringify(accountLocal));
-    if (hasConflict) {
-      state = importState(accountLocal);
-      account.conflict = { local: accountLocal, cloud: cloudState };
-      account.message = 'Elige qué partida debe continuar.';
-      account.messageKind = 'info';
-      account.saveStatus = 'error';
-      account.loading = false;
-      account.busy = false;
-      accountPanelOpen = true;
-      view = state.hasAdopted ? 'home' : 'adoption';
-      render();
-      return;
-    }
-
-    if (cloudState) {
+    if (hasDivergentLocalCopy) {
+      state = importState(mergeStates(cloudState, accountLocal));
+      account.message = 'Se fusionaron los progresos de este dispositivo y de la nube.';
+      account.messageKind = 'success';
+      account.saveStatus = 'saving';
+    } else if (cloudState) {
       state = importState(cloudState);
       account.message = 'Partida de TaGC cargada desde la nube.';
     } else {

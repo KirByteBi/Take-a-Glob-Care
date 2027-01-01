@@ -479,6 +479,145 @@ export function importState(candidate) {
   return moveOverflowToResidence(normalizeState(candidate));
 }
 
+const mergeMax = (left, right) => Math.max(Number(left) || 0, Number(right) || 0);
+const mergeSum = (left, right) => (Number(left) || 0) + (Number(right) || 0);
+const mergeUnique = (left, right) => [...new Set([...(Array.isArray(left) ? left : []), ...(Array.isArray(right) ? right : [])])];
+
+function mergeRecordById(left, right, mergeEntry) {
+  const entries = new Map();
+  [...(Array.isArray(left) ? left : []), ...(Array.isArray(right) ? right : [])].forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const key = entry.id;
+    if (!key) return;
+    const existing = entries.get(key);
+    entries.set(key, existing ? mergeEntry(existing, entry) : JSON.parse(JSON.stringify(entry)));
+  });
+  return [...entries.values()];
+}
+
+function mergeGlob(left, right) {
+  const result = JSON.parse(JSON.stringify(left));
+  const xp = { ...(left.xp ?? {}), ...(right.xp ?? {}) };
+  Object.keys({ ...(left.xp ?? {}), ...(right.xp ?? {}) }).forEach((key) => {
+    xp[key] = mergeMax(left.xp?.[key], right.xp?.[key]);
+  });
+  const training = { ...(left.training ?? {}), ...(right.training ?? {}) };
+  Object.keys({ ...(left.training ?? {}), ...(right.training ?? {}) }).forEach((key) => {
+    training[key] = mergeMax(left.training?.[key], right.training?.[key]);
+  });
+  const skills = { ...(left.skills ?? {}), ...(right.skills ?? {}) };
+  Object.keys({ ...(left.skills ?? {}), ...(right.skills ?? {}) }).forEach((key) => {
+    skills[key] = mergeMax(left.skills?.[key], right.skills?.[key]);
+  });
+  const contests = {
+    completed: mergeUnique(left.contests?.completed, right.contests?.completed),
+    best: { ...(left.contests?.best ?? {}), ...(right.contests?.best ?? {}) },
+  };
+  Object.keys({ ...(left.contests?.best ?? {}), ...(right.contests?.best ?? {}) }).forEach((key) => {
+    contests.best[key] = mergeMax(left.contests?.best?.[key], right.contests?.best?.[key]);
+  });
+  const needs = { ...(left.needs ?? {}) };
+  Object.keys({ ...(left.needs ?? {}), ...(right.needs ?? {}) }).forEach((key) => {
+    needs[key] = mergeMax(left.needs?.[key], right.needs?.[key]);
+  });
+  Object.assign(result, right, {
+    xp,
+    training,
+    skills,
+    needs,
+    contests,
+    level: mergeMax(left.level, right.level),
+    evolution: mergeMax(left.evolution, right.evolution),
+    xpTotal: mergeMax(left.xp?.total, right.xp?.total),
+    friendship: mergeMax(left.friendship, right.friendship),
+    stamina: mergeMax(left.stamina, right.stamina),
+    rest: mergeMax(left.rest, right.rest),
+    equippedMoves: mergeUnique(left.equippedMoves, right.equippedMoves),
+    accessories: { ...(left.accessories ?? {}), ...(right.accessories ?? {}) },
+  });
+  result.xp.total = mergeMax(left.xp?.total, right.xp?.total);
+  result.name = left.name || right.name;
+  result.lastCaredAt = mergeMax(left.lastCaredAt, right.lastCaredAt);
+  return ensureGlobDefaults(result);
+}
+
+function mergeHome(left, right) {
+  const result = normalizeHome(left);
+  const other = normalizeHome(right);
+  result.wall = other.walls.includes(other.wall) ? other.wall : result.wall;
+  result.floor = other.floors.includes(other.floor) ? other.floor : result.floor;
+  result.walls = mergeUnique(result.walls, other.walls);
+  result.floors = mergeUnique(result.floors, other.floors);
+  Object.keys(other.furniture).forEach((id) => {
+    result.furniture[id] = mergeSum(result.furniture[id], other.furniture[id]);
+  });
+  const placed = [...result.placed];
+  other.placed.forEach((entry) => {
+    const copy = { ...entry };
+    while (copy.uid && placed.some((otherEntry) => otherEntry.uid === copy.uid)) copy.uid = result.nextUid++;
+    result.nextUid = Math.max(result.nextUid, copy.uid + 1);
+    placed.push(copy);
+  });
+  result.placed = placed.slice(0, 12);
+  return result;
+}
+
+// Fusiona dos ramas de una misma cuenta sin descartar progresos independientes.
+export function mergeStates(left, right) {
+  const a = importState(left);
+  const b = importState(right);
+  const globs = mergeRecordById(a.globs, b.globs, mergeGlob);
+  const residence = mergeRecordById(a.residence, b.residence, mergeGlob);
+  const currencies = {};
+  for (const key of new Set([...Object.keys(a.currencies), ...Object.keys(b.currencies)])) {
+    currencies[key] = mergeSum(a.currencies[key], b.currencies[key]);
+  }
+  const stats = {};
+  for (const key of new Set([...Object.keys(a.stats), ...Object.keys(b.stats)])) {
+    stats[key] = mergeSum(a.stats[key], b.stats[key]);
+  }
+  const inventory = {};
+  for (const key of new Set([...Object.keys(a.inventory), ...Object.keys(b.inventory)])) {
+    inventory[key] = mergeSum(a.inventory[key], b.inventory[key]);
+  }
+  const contestScores = { ...(a.progression.contestScores ?? {}), ...(b.progression.contestScores ?? {}) };
+  Object.keys({ ...(a.progression.contestScores ?? {}), ...(b.progression.contestScores ?? {}) }).forEach((key) => {
+    contestScores[key] = mergeMax(a.progression.contestScores?.[key], b.progression.contestScores?.[key]);
+  });
+  const merged = {
+    ...a,
+    ...b,
+    globs,
+    residence,
+    currencies,
+    stats,
+    inventory,
+    accessories: mergeUnique(a.accessories, b.accessories),
+    seenCaretakerIds: mergeUnique(a.seenCaretakerIds, b.seenCaretakerIds),
+    purchasableEvolutions: mergeUnique(a.purchasableEvolutions, b.purchasableEvolutions),
+    memorial: mergeRecordById(a.memorial, b.memorial, (leftEntry, rightEntry) => ({ ...leftEntry, ...rightEntry })),
+    progression: {
+      ...a.progression,
+      ...b.progression,
+      globalXp: mergeSum(a.progression.globalXp, b.progression.globalXp),
+      completedContests: mergeUnique(a.progression.completedContests, b.progression.completedContests),
+      contestScores,
+      unlockCredits: { ...(a.progression.unlockCredits ?? {}), ...(b.progression.unlockCredits ?? {}) },
+    },
+    home: mergeHome(a.home, b.home),
+    daily: {
+      date: a.daily.date === b.daily.date ? a.daily.date : (a.daily.date > b.daily.date ? a.daily.date : b.daily.date),
+      rewardedPlaySessions: mergeMax(a.daily.rewardedPlaySessions, b.daily.rewardedPlaySessions),
+    },
+    lastUpdatedAt: Math.max(Number(a.lastUpdatedAt) || 0, Number(b.lastUpdatedAt) || 0),
+  };
+  merged.activeGlobId = globs.some((glob) => glob.id === a.activeGlobId)
+    ? a.activeGlobId
+    : globs.some((glob) => glob.id === b.activeGlobId) ? b.activeGlobId : globs[0]?.id ?? null;
+  merged.hasAdopted = globs.length > 0 || residence.length > 0 || merged.hasAdopted;
+  return merged;
+}
+
 export function meetsUnlock(state, requirement) {
   if (!requirement || requirement.type === 'starter') return true;
   if (requirement.type === 'xp') return state.progression.globalXp >= requirement.amount;
